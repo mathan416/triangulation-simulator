@@ -1,12 +1,21 @@
-# Triangulation Simulator
+# A Comparison of the Spanning Ratio of Delaunay and Greedy Triangulations
 
-Honours Project 95.495, Carleton University School of Computer Science (1998).
-Iain J.R. Bennett — academic advisor Prosenjit K. Bose.
+Honours Project 95.495, Carleton University School of Computer Science, 13 April 1998.
+Iain J.R. Bennett; academic advisor Prosenjit K. Bose.
 
-An interactive simulator for triangulations of point sets and polygons — Delaunay, greedy and
-ear clipping ("Otectomy"), with constrained variants — and for measuring how well a
-triangulation approximates straight-line distance (shortest paths along edges vs. Euclidean
-distance, i.e. its dilation / stretch factor).
+The thesis compared how well triangulations approximate the *visibility graph*, measured by the
+**spanning ratio**: the worst case, over all pairs of points, of the shortest path along the
+triangulation's edges divided by the shortest path in the visibility graph. It built an interactive
+simulator, *Triangulation Simulator 1.0*, to triangulate point sets with Delaunay, Greedy and ear
+clipping ("Otectomy"), with constrained variants, and to calculate the ratio.
+
+**Findings:** the spanning ratio grew with the number of points (Delaunay 1.14 at 10 points to 1.49 at
+500; Greedy up to 1.53) and when a mesh was stretched; Greedy was the same as or worse than Delaunay in
+most cases; and adding constrained edges to the same points lowered the ratio. Full text, both results
+tables and references: **[docs/thesis.md](docs/thesis.md)**.
+
+This repository holds the recovered 1998 program and its modern successors: v2 rebuilds the
+algorithms exactly and correctly, and v3 adds shading, terrain and a 3D view.
 
 ![Constrained Delaunay triangulation with its worst-case pair highlighted](docs/images/worst-pair-dilation.png)
 
@@ -54,11 +63,20 @@ triangles where two methods disagree. Height error on smooth terrains, 300 rando
 
 | Path | What |
 |---|---|
-| `Triang.exe` | **v1.0** (4 March 1998), Windows / MFC 4.0. The original source is lost. Needs the MFC 4.0 runtime (`MFC40.DLL`, `MSVCRT40.DLL`), which is not included here. |
+| `Triang.exe` | **v1.0** (4 March 1998), Windows / MFC 4.0: an earlier build than the one used for the thesis results (13 April 1998). The original source is lost. Needs the MFC 4.0 runtime (`MFC40.DLL`, `MSVCRT40.DLL`), which is not included here. |
 | `Triang1` | A document saved by v1: four points and their Delaunay triangulation |
+| `docs/thesis.md` | The thesis: abstract, method, results tables, conclusion and references, transcribed from the printed copy |
 | `reconstructed/` | v1 source recovered by decompiling `Triang.exe`, with a bug analysis (`README.md`, `notes/`) |
 | `v2/` | **v2.0**: exact-arithmetic TypeScript library + interactive browser app (`v2/README.md`) |
 | `v3/` | **v3.0** (current): v2 plus shading, terrain and the 3D view (`v3/README.md`) |
+
+## Measuring like the thesis
+
+v2 and v3 report *dilation*: the path along edges divided by the **straight-line** distance. With no
+constraints that is exactly the thesis's spanning ratio, because the visibility graph is then the
+complete graph. With constraints the thesis divides by the shortest path in the **visibility graph**
+instead, which also has to go around the constraints, so v2/v3 report higher values next to
+constraints than the thesis would.
 
 ## Running the app
 
