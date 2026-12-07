@@ -17,9 +17,11 @@ Iain Bennett, Carleton University School of Computer Science, 95.495 Honours Pro
 | [`docs/software-documentation.md`](docs/software-documentation.md) | The user manual, with its 12 screenshots | Project diskette (Word 95) |
 | [`docs/programming-documentation.md`](docs/programming-documentation.md) | The programmer's guide: every class, member and algorithm | Project diskette (Word 95) |
 | [`source/`](source/) | The original Visual C++ 4.0 / MFC source, dated up to 31 March 1998 | Project diskette |
-| `Triang.exe` | The program, built 4 March 1998 | Found on its own, before the diskette |
-| `Triang1` | A document saved by the program: four points and their Delaunay triangulation | Found with `Triang.exe` |
-| [`reconstructed/`](reconstructed/) | C++ recovered by decompiling `Triang.exe`, with a bug analysis | 2026, before the source turned up |
+| `Triang.exe` | **The program, rebuilt from the final source** (31 March 1998) with today's Visual C++ and MFC. Runs on its own on Windows 7 to 11 | 2026, from [`source/`](source/) by [`build/`](build/) |
+| `Triang-March1998.exe` | The original program, built 4 March 1998 | Found on its own, before the diskette |
+| `Triang1` | A document saved by the program: four points and their Delaunay triangulation | Found with `Triang-March1998.exe` |
+| [`build/`](build/) | How `Triang.exe` is rebuilt: a 25-line patch, the resources missing from the diskette, and a build script | 2026 |
+| [`reconstructed/`](reconstructed/) | C++ recovered by decompiling `Triang-March1998.exe`, with a bug analysis | 2026, before the source turned up |
 | [`port/`](port/) | A faithful TypeScript port of the 1998 algorithms and an experiment on how their bugs affect the spanning ratio | 2026 |
 
 ## The program
@@ -32,32 +34,39 @@ each with a "Constricted" (constrained) version, plus the visibility graph; *sho
 *Spanning Ratio* (F12) computes the spanning ratio of the triangulation. The [user
 manual](docs/software-documentation.md) shows each step.
 
-It needs the MFC 4.0 runtime (`MFC40.DLL`, `MSVCRT40.DLL`), which is Microsoft's and not included.
+There are two executables:
+
+- **`Triang.exe`** is the final version, the one the thesis's results came from, rebuilt in 2026 from
+  the source on the diskette. MFC is built in, so it needs nothing else. The code is unchanged apart
+  from one mechanical edit that today's compilers require ([`build/`](build/README.md)); its bugs are
+  the 1998 ones.
+- **`Triang-March1998.exe`** is the original March build, as found. It needs the MFC 4.0 runtime
+  (`MFC40.DLL`, `MSVCRT40.DLL`), which is Microsoft's and not included.
 
 ### The source
 
-- The source is **later than `Triang.exe`**: the newest file, `TriangDoc.cpp`, is dated 31 March 1998,
+- The source is **later than `Triang-March1998.exe`**: the newest file, `TriangDoc.cpp`, is dated 31 March 1998,
   close to the thesis results. It adds the spanning ratio (`SpanningDlg`, `SpanningRatio()`), the
   visibility graph, the complete graph, and quicksort for the greedy triangulation, all described in
   the thesis.
 - Appendix C of the thesis lists the source on "Disk 3"; the recovered diskette is labelled Disk 2 and
   holds the documentation and source together. A few listed files (`Triang.clw`, `res\`,
-  `carleton_logo.bmp`) are not on it, so it does not build as it stands. `Triang.ncb`, the IDE's
-  browse database, is omitted here. Files are kept byte for byte, with Windows line endings.
+  `carleton_logo.bmp`) are not on it; [`build/`](build/README.md) recovers the missing resources from the
+  March build. Files are kept byte for byte, with Windows line endings.
 - The documents saved by the two builds differ: the March build writes two header words (the chosen
   algorithm and the mode), the final source three (algorithm, pen width, mode). `Triang1` is in the
   March format, which v2 and v3 can open.
 
 ## How the 1998 material was recovered
 
-1. **Decompiling `Triang.exe`** ([`reconstructed/`](reconstructed/)): the executable was disassembled
+1. **Decompiling `Triang-March1998.exe`** ([`reconstructed/`](reconstructed/)): the executable was disassembled
    and its classes, algorithms and file format reconstructed as C++, with a list of bugs
    ([`reconstructed/README.md`](reconstructed/README.md)).
 2. **The thesis** was transcribed from photographs of the printed copy (Appendices A and B, the
    figures of each data set, were not photographed).
 3. **The diskette** gave the source and both manuals. The manuals were converted from Word 95; their
    tables were rebuilt from Word's own cell marks and their screenshots extracted from inside the
-   files. Contact details and the university crest are omitted.
+   files.
 4. **The decompilation was checked against the source**
    ([`reconstructed/notes/E_original_comparison.md`](reconstructed/notes/E_original_comparison.md)):
    the classes, layouts and algorithms match, down to the details of the geometry code; the note maps
@@ -83,7 +92,7 @@ sets like the thesis's ([`port/`](port/), results in [`port/RESULTS.md`](port/RE
 
 ## Bugs, at a glance
 
-| Bug | In `Triang.exe` (March) | In the final source |
+| Bug | In `Triang-March1998.exe` | In the final source (and `Triang.exe`) |
 |---|---|---|
 | Greedy's bubble sort bounded by the point count | yes | fixed (quicksort) |
 | Greedy stores each edge twice | yes | fixed |

@@ -64,7 +64,7 @@ triangles where two methods disagree. Height error on smooth terrains, 300 rando
 | Path | What |
 |---|---|
 | `thesis/` | **The thesis, in full**, transcribed from the printed copy, with its figures (`thesis/README.md`) |
-| `v1/` | **The 1998 program** (`v1/README.md`): the program (`Triang.exe`) and a document it saved (`Triang1`), the original source and manuals recovered from the project diskette, the decompilation made before the source was found, and a faithful port of the algorithms that measures how their bugs affected the results |
+| `v1/` | **The 1998 program** (`v1/README.md`): the program (`Triang.exe`, rebuilt from the final source, and the original March build) and a document it saved (`Triang1`), the original source and manuals recovered from the project diskette, the decompilation made before the source was found, and a faithful port of the algorithms that measures how their bugs affected the results |
 | `v2/` | **v2.0**: exact-arithmetic TypeScript library + interactive browser app (`v2/README.md`) |
 | `v3/` | **v3.0** (current): v2 plus shading, terrain and the 3D view (`v3/README.md`) |
 

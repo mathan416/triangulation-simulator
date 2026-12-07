@@ -1,0 +1,95 @@
+diff -ru a/Triang.cpp b/Triang.cpp
+--- a/Triang.cpp	2026-12-07 15:29:42
++++ b/Triang.cpp	2026-12-07 15:29:42
+@@ -138,15 +138,15 @@
+ 
+ BEGIN_MESSAGE_MAP(CTriangApp, CWinApp)
+ 	//{{AFX_MSG_MAP(CTriangApp)
+-	ON_COMMAND(ID_APP_ABOUT, OnAppAbout)
++	ON_COMMAND(ID_APP_ABOUT, &CTriangApp::OnAppAbout)
+ 		// NOTE - the ClassWizard will add and remove mapping macros here.
+ 		//    DO NOT EDIT what you see in these blocks of generated code!
+ 	//}}AFX_MSG_MAP
+ 	// Standard file based document commands
+-	ON_COMMAND(ID_FILE_NEW, CWinApp::OnFileNew)
+-	ON_COMMAND(ID_FILE_OPEN, CWinApp::OnFileOpen)
++	ON_COMMAND(ID_FILE_NEW, &CWinApp::OnFileNew)
++	ON_COMMAND(ID_FILE_OPEN, &CWinApp::OnFileOpen)
+ 	// Standard print setup command
+-	ON_COMMAND(ID_FILE_PRINT_SETUP, CWinApp::OnFilePrintSetup)
++	ON_COMMAND(ID_FILE_PRINT_SETUP, &CWinApp::OnFilePrintSetup)
+ END_MESSAGE_MAP()
+ 
+ /////////////////////////////////////////////////////////////////////////////
+diff -ru a/TriangDlg.cpp b/TriangDlg.cpp
+--- a/TriangDlg.cpp	2026-12-07 15:29:42
++++ b/TriangDlg.cpp	2026-12-07 15:29:42
+@@ -44,14 +44,14 @@
+ 
+ BEGIN_MESSAGE_MAP(CTriangDlg, CDialog)
+ 	//{{AFX_MSG_MAP(CTriangDlg)
+-	ON_BN_CLICKED(IDC_TriD, OnTriD)
+-	ON_BN_CLICKED(IDC_TriCD, OnTriCD)
+-	ON_BN_CLICKED(IDC_TriN, OnTriN)
+-	ON_BN_CLICKED(IDC_TriBO, OnTriBO)
+-	ON_BN_CLICKED(IDC_TriCBO, OnTriCBO)
+-	ON_BN_CLICKED(IDC_TriG, OnTriG)
+-	ON_BN_CLICKED(IDC_TriCG, OnTriCG)
+-	ON_BN_CLICKED(IDC_TriVG, OnTriVG)
++	ON_BN_CLICKED(IDC_TriD, &CTriangDlg::OnTriD)
++	ON_BN_CLICKED(IDC_TriCD, &CTriangDlg::OnTriCD)
++	ON_BN_CLICKED(IDC_TriN, &CTriangDlg::OnTriN)
++	ON_BN_CLICKED(IDC_TriBO, &CTriangDlg::OnTriBO)
++	ON_BN_CLICKED(IDC_TriCBO, &CTriangDlg::OnTriCBO)
++	ON_BN_CLICKED(IDC_TriG, &CTriangDlg::OnTriG)
++	ON_BN_CLICKED(IDC_TriCG, &CTriangDlg::OnTriCG)
++	ON_BN_CLICKED(IDC_TriVG, &CTriangDlg::OnTriVG)
+ 	//}}AFX_MSG_MAP
+ END_MESSAGE_MAP()
+ 
+diff -ru a/TriangDoc.cpp b/TriangDoc.cpp
+--- a/TriangDoc.cpp	2026-12-07 15:29:42
++++ b/TriangDoc.cpp	2026-12-07 15:29:42
+@@ -42,16 +42,16 @@
+ 
+ BEGIN_MESSAGE_MAP(CTriangDoc, CDocument)
+ 	//{{AFX_MSG_MAP(CTriangDoc)
+-	ON_COMMAND(ID_EDIT_CLEAR_ALL, OnEditClearAll)
+-	ON_COMMAND(ID_TOOLS_TRIANGULATEPOINTS, OnToolsTriangulatepoints)
+-	ON_UPDATE_COMMAND_UI(ID_EDIT_CLEAR_ALL, OnUpdateEditClearAll)
+-	ON_UPDATE_COMMAND_UI(ID_TOOLS_TRIANGULATEPOINTS, OnUpdateToolsTriangulatepoints)
+-	ON_UPDATE_COMMAND_UI(ID_TOOLS_SHORTEST_PATH, OnUpdateToolsShortestPath)
+-	ON_UPDATE_COMMAND_UI(ID_TOOLS_TRIANGULATE, OnUpdateToolsTriangulate)
+-	ON_COMMAND(ID_TOOLS_SHORTEST_PATH, OnToolsShortestPath)
+-	ON_COMMAND(ID_TOOLS_TRIANGULATE, OnToolsTriangulate)
+-	ON_COMMAND(ID_TOOLS_SPANNINGRATIO, OnToolsSpanningratio)
+-	ON_UPDATE_COMMAND_UI(ID_TOOLS_SPANNINGRATIO, OnUpdateToolsSpanningratio)
++	ON_COMMAND(ID_EDIT_CLEAR_ALL, &CTriangDoc::OnEditClearAll)
++	ON_COMMAND(ID_TOOLS_TRIANGULATEPOINTS, &CTriangDoc::OnToolsTriangulatepoints)
++	ON_UPDATE_COMMAND_UI(ID_EDIT_CLEAR_ALL, &CTriangDoc::OnUpdateEditClearAll)
++	ON_UPDATE_COMMAND_UI(ID_TOOLS_TRIANGULATEPOINTS, &CTriangDoc::OnUpdateToolsTriangulatepoints)
++	ON_UPDATE_COMMAND_UI(ID_TOOLS_SHORTEST_PATH, &CTriangDoc::OnUpdateToolsShortestPath)
++	ON_UPDATE_COMMAND_UI(ID_TOOLS_TRIANGULATE, &CTriangDoc::OnUpdateToolsTriangulate)
++	ON_COMMAND(ID_TOOLS_SHORTEST_PATH, &CTriangDoc::OnToolsShortestPath)
++	ON_COMMAND(ID_TOOLS_TRIANGULATE, &CTriangDoc::OnToolsTriangulate)
++	ON_COMMAND(ID_TOOLS_SPANNINGRATIO, &CTriangDoc::OnToolsSpanningratio)
++	ON_UPDATE_COMMAND_UI(ID_TOOLS_SPANNINGRATIO, &CTriangDoc::OnUpdateToolsSpanningratio)
+ 	//}}AFX_MSG_MAP
+ END_MESSAGE_MAP()
+ 
+diff -ru a/TriangView.cpp b/TriangView.cpp
+--- a/TriangView.cpp	2026-12-07 15:29:42
++++ b/TriangView.cpp	2026-12-07 15:29:42
+@@ -35,9 +35,9 @@
+ 	ON_WM_MOUSEMOVE()
+ 	//}}AFX_MSG_MAP
+ 	// Standard printing commands
+-	ON_COMMAND(ID_FILE_PRINT, CView::OnFilePrint)
+-	ON_COMMAND(ID_FILE_PRINT_DIRECT, CView::OnFilePrint)
+-	ON_COMMAND(ID_FILE_PRINT_PREVIEW, CView::OnFilePrintPreview)
++	ON_COMMAND(ID_FILE_PRINT, &CView::OnFilePrint)
++	ON_COMMAND(ID_FILE_PRINT_DIRECT, &CView::OnFilePrint)
++	ON_COMMAND(ID_FILE_PRINT_PREVIEW, &CView::OnFilePrintPreview)
+ END_MESSAGE_MAP()
+ 
+ /////////////////////////////////////////////////////////////////////////////

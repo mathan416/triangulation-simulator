@@ -1,3 +1,7 @@
 v1/source/** -text
 *.png binary
 *.gif binary
+v1/build/modern-mfc.patch -text
+*.exe binary
+*.bmp binary
+*.ico binary

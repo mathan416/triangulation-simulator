@@ -4,8 +4,7 @@ Carleton University School of Computer Science. Prepared as a requirement for 95
 Iain Bennett, 13 April 1998. Academic advisor: Prosenjit K. Bose.
 
 *Converted in 2026 from the original Word 95 file on the project diskette (the programmer’s guide). Text and
-tables are as written; contact details and the contents page are omitted, superscripts in
-complexities are restored, and a few table cells that were empty or merged in the original are
+tables are as written; superscripts in complexities are restored, and a few table cells that were empty or merged in the original are
 left as they were.*
 
 ## 1. Introduction

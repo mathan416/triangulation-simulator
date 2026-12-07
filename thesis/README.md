@@ -11,8 +11,7 @@ Date: April 13th, 1998
 ---
 
 *Transcribed in full from the printed copy, as written: wording, spelling and punctuation are kept,
-including the original's slips. The figures are photographs of the printed pages. The author's
-1998 email address on the cover is omitted. Appendices A and B were not photographed and are not
+including the original's slips. The figures are photographs of the printed pages. Appendices A and B were not photographed and are not
 included. Notes added in 2026 are at the end, under [Notes (2026)](#notes-2026), and are not
 part of the thesis.*
 
@@ -594,10 +593,11 @@ With this project comes three disks:
 - **The guides.** The software documentation (`soft.doc`) and programming documentation (`prog.doc`)
   listed under Disk 2 are in [`software-documentation.md`](../v1/docs/software-documentation.md) and
   [`programming-documentation.md`](../v1/docs/programming-documentation.md).
-- **The software.** The recovered [`Triang.exe`](../v1/) (in `v1/`) is dated 4 March 1998, an earlier build
+- **The software.** The recovered executable ([`v1/Triang-March1998.exe`](../v1/)) is dated 4 March 1998, an earlier build
   than the one used for the results. The final source (dated up to 31 March 1998) and both manuals were
   later found on a diskette labelled Disk 2, which held the documentation and source together; they
-  are in [`v1/source/`](../v1/source/) and [`v1/docs/`](../v1/docs/).
+  are in [`v1/source/`](../v1/source/) and [`v1/docs/`](../v1/docs/). The final version has been rebuilt
+  from that source as [`v1/Triang.exe`](../v1/build/README.md).
 - **The results, rechecked.** The final source's algorithms were ported faithfully, bugs included, and
   run on random point sets like the thesis's ([`v1/port/`](../v1/port/)):
   - The unconstrained results agree with a correct computation: Delaunay about 1.36–1.38 and Greedy

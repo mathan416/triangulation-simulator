@@ -1,6 +1,7 @@
 # Triangulation Simulator v1.0 — reconstructed source
 
-Recovered from `Triang.exe` (MSVC 4.x / MFC 4.0, unoptimised build, 4 Mar 1998).
+Recovered from `Triang.exe` (MSVC 4.x / MFC 4.0, unoptimised build, 4 Mar 1998), now kept as
+`../Triang-March1998.exe`; `../Triang.exe` is a 2026 rebuild of the final source.
 Carleton University, School of Computer Science — Honours Project 95.495.
 Iain J.R. Bennett; academic advisor Prosenjit K. Bose.
 
