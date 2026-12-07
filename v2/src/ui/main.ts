@@ -6,13 +6,10 @@ import type { Point, Triangle } from '../geometry/types.ts';
 import { animationSupport, compute, dilation, recordFrames, type ComputeResult, type Frame } from './compute.ts';
 import { download, parseDocument, toJson } from './io.ts';
 import {
-  addConstraint, addPoint, applyTerrain, deleteConstraint, deletePoint, emptyDoc, generate, History, METHODS, movePoint, removeTerrain,
+  addConstraint, addPoint, deleteConstraint, deletePoint, emptyDoc, generate, History, METHODS, movePoint,
   type DocState, type Generator, type Method,
 } from './model.ts';
-import { Camera, draw, drawLegend, toSvg, triangleAt, type Overlay } from './render.ts';
-import { computeContours, computeShading, SHADE_MODES, type ShadeMode } from './shading.ts';
-import { Camera3D, draw3D } from './view3d.ts';
-import { TERRAINS, type TerrainKind } from '../analysis/terrain.ts';
+import { Camera, draw, toSvg, triangleAt, type Overlay } from './render.ts';
 
 type Tool = 'point' | 'constraint' | 'path';
 
@@ -43,14 +40,8 @@ let showWorst = false;
 const ov: Overlay = {
   hoverPoint: null, hoverTriangle: null, showCircumcircle: true, showLabels: false,
   chainFrom: null, cursor: null, pathSource: null, path: [], worstPair: null, worstPath: [], worstLabel: null, frame: null, voronoi: null,
-  pathPreview: false, pathLabel: null, unreachable: null, shading: null, contours: null,
+  pathPreview: false, pathLabel: null, unreachable: null,
 };
-let shadeMode: ShadeMode = 'none';
-let compareWith: Method = 'greedy';
-let showContours = false;
-let use3D = false;
-let view3D = false;
-const cam3d = new Camera3D();
 /** Point under the cursor while choosing a path's end (live preview). */
 let pathHover: number | null = null;
 /** Dijkstra tree from the current path source; reused while previewing. */
@@ -78,21 +69,14 @@ function commit(next: DocState, opts: { coalesce?: boolean; record?: boolean } =
 }
 
 function recompute(): void {
-  result = compute(doc, { use3D });
+  result = compute(doc);
   ov.hoverTriangle = null;
   sourceTree = null;
   refreshVoronoi();
   dil = doc.points.length <= AUTO_DILATION_LIMIT && result.edges.length ? dilation(result) : null;
   refreshPath();
-  refreshShading();
   refreshUi();
   redraw();
-}
-
-function refreshShading(): void {
-  shadedSource = ov.pathSource;
-  ov.shading = computeShading({ mode: shadeMode, doc, result, source: ov.pathSource, compareWith, use3D });
-  ov.contours = showContours ? computeContours(doc, result.triangles) : null;
 }
 
 /** The Voronoi diagram depends only on the points: use the result if it is Delaunay, else compute one. */
@@ -106,12 +90,7 @@ function refreshVoronoi(): void {
   ov.voronoi = voronoiEdges(doc.points, dt.triangles, dt.edges);
 }
 
-let shadedSource: number | null = null;
 function refreshPath(): void {
-  if (shadeMode === 'stretch-from' && shadedSource !== ov.pathSource) {
-    shadedSource = ov.pathSource;
-    ov.shading = computeShading({ mode: shadeMode, doc, result, source: ov.pathSource, compareWith, use3D });
-  }
   ov.path = [];
   ov.pathPreview = false;
   ov.pathLabel = null;
@@ -163,21 +142,6 @@ function refreshUi(): void {
   $<HTMLInputElement>('insideOnly').checked = doc.insideOnly;
   $<HTMLButtonElement>('undo').disabled = !history.canUndo;
   $<HTMLButtonElement>('redo').disabled = !history.canRedo;
-
-  $<HTMLSelectElement>('shadeMode').value = shadeMode;
-  $<HTMLSelectElement>('compareWith').value = compareWith;
-  $('compareRow').hidden = shadeMode !== 'difference';
-  $<HTMLInputElement>('showContours').checked = showContours;
-  $<HTMLInputElement>('showContours').disabled = !doc.heights;
-  $<HTMLInputElement>('use3D').checked = use3D;
-  $<HTMLInputElement>('use3D').disabled = !doc.heights;
-  $<HTMLButtonElement>('terrainRemove').disabled = !doc.heights;
-  $('view3d').textContent = view3D ? 'Back to 2D' : '3D view';
-  $('terrainHint').textContent = view3D
-    ? 'Drag to orbit, scroll to zoom. Editing tools work in the 2D view.'
-    : doc.heights
-      ? `${doc.terrain ? TERRAINS.find((t) => t.id === doc.terrain!.kind)!.label : 'Imported heights'}: ${doc.heights.length ? `${Math.min(...doc.heights).toFixed(0)}–${Math.max(...doc.heights).toFixed(0)}` : 'no points'}.`
-      : 'No heights: pick a terrain and press “Add heights”, or generate “Terrain”.';
 
   const err = $('error');
   const message = result.error ?? result.warning;
@@ -244,12 +208,7 @@ function redraw(): void {
     drawQueued = false;
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (view3D) {
-      draw3D(ctx, cam3d, doc, result, ov.frame ? null : ov.shading?.triangleFill ?? null, ov.path);
-      if (ov.shading?.legend) drawLegend(ctx, cam3d, ov.shading.legend);
-    } else {
-      draw(ctx, cam, doc, result, ov);
-    }
+    draw(ctx, cam, doc, result, ov);
   });
 }
 
@@ -361,7 +320,7 @@ function worldAt(sx: number, sy: number): Point {
   return cam.scale <= 4 ? { x: Math.round(w.x), y: Math.round(w.y) } : w;
 }
 
-let drag: { kind: 'pan' | 'orbit'; x: number; y: number } | { kind: 'point'; index: number; moved: boolean } | null = null;
+let drag: { kind: 'pan'; x: number; y: number } | { kind: 'point'; index: number; moved: boolean } | null = null;
 let spaceDown = false;
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -369,10 +328,6 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
   const { offsetX: sx, offsetY: sy } = e;
   canvas.setPointerCapture(e.pointerId);
-  if (view3D) {
-    drag = { kind: 'orbit', x: sx, y: sy };
-    return;
-  }
   if (e.button === 1 || spaceDown || (e.button === 0 && e.altKey)) {
     drag = { kind: 'pan', x: sx, y: sy };
     return;
@@ -456,15 +411,6 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   const { offsetX: sx, offsetY: sy } = e;
-  if (view3D) {
-    if (drag?.kind === 'orbit') {
-      cam3d.orbit(sx - drag.x, sy - drag.y);
-      drag.x = sx;
-      drag.y = sy;
-      redraw();
-    }
-    return;
-  }
   ov.cursor = cam.toWorld(sx, sy);
   if (drag?.kind === 'pan') {
     cam.panBy(sx - drag.x, sy - drag.y);
@@ -501,11 +447,6 @@ canvas.addEventListener('pointerleave', () => {
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  if (view3D) {
-    cam3d.zoom = Math.min(8, Math.max(0.2, cam3d.zoom * Math.exp(-e.deltaY * 0.0015)));
-    redraw();
-    return;
-  }
   cam.zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
   redraw();
 }, { passive: false });
@@ -613,16 +554,7 @@ $('genBtn').addEventListener('click', () => {
   if (kind === 'polygon' && !['cdt', 'ear-clipping', 'greedy-constrained'].includes(method)) method = 'cdt';
   ov.pathSource = pathTarget = null;
   showWorst = false;
-  let next: DocState = { ...doc, ...g, method, insideOnly: kind === 'polygon', heights: null, terrain: null };
-  if (kind === 'terrain') {
-    const terrainKind = $<HTMLSelectElement>('terrainKind').value as TerrainKind;
-    next = applyTerrain(next, terrainKind, Math.floor(Math.random() * 1e9));
-    shadeMode = 'elevation';
-    showContours = true;
-  } else if (doc.terrain) {
-    next = applyTerrain(next, doc.terrain.kind, doc.terrain.seed); // keep the same ground under new points
-  }
-  commit(next);
+  commit({ ...doc, ...g, method, insideOnly: kind === 'polygon' });
   cam.fit(doc.points);
   redraw();
 });
@@ -632,43 +564,8 @@ $('redo').addEventListener('click', () => { if (history.redo()) { doc = history.
 $('clear').addEventListener('click', () => {
   ov.pathSource = pathTarget = null;
   endChain();
-  commit({ ...doc, points: [], constraints: [], insideOnly: false, heights: doc.terrain ? [] : null });
+  commit({ ...doc, points: [], constraints: [], insideOnly: false });
 });
-
-// --- Shading & terrain controls ---
-const shadeSelect = $<HTMLSelectElement>('shadeMode');
-for (const m of SHADE_MODES) shadeSelect.add(new Option(m.label, m.id));
-const compareSelect = $<HTMLSelectElement>('compareWith');
-for (const m of METHODS) if (m.id !== 'none') compareSelect.add(new Option(m.label, m.id));
-const terrainSelect = $<HTMLSelectElement>('terrainKind');
-for (const t of TERRAINS) terrainSelect.add(new Option(t.label, t.id));
-const refreshAll = () => { refreshShading(); refreshUi(); redraw(); };
-shadeSelect.addEventListener('change', () => { shadeMode = shadeSelect.value as ShadeMode; refreshAll(); });
-compareSelect.addEventListener('change', () => { compareWith = compareSelect.value as Method; refreshAll(); });
-$<HTMLInputElement>('showContours').addEventListener('change', (e) => { showContours = (e.target as HTMLInputElement).checked; refreshAll(); });
-$<HTMLInputElement>('use3D').addEventListener('change', (e) => { use3D = (e.target as HTMLInputElement).checked; recompute(); });
-$('terrainApply').addEventListener('click', () => {
-  if (!doc.points.length) return flash('Add some points first (or generate “Terrain”).', true);
-  commit(applyTerrain(doc, terrainSelect.value as TerrainKind, Math.floor(Math.random() * 1e9)));
-  if (shadeMode === 'none') shadeMode = 'elevation';
-  showContours = true;
-  refreshAll();
-});
-$('terrainRemove').addEventListener('click', () => {
-  if (shadeMode === 'elevation') shadeMode = 'none';
-  showContours = false;
-  view3D = false;
-  commit(removeTerrain(doc));
-});
-$('view3d').addEventListener('click', () => {
-  view3D = !view3D;
-  if (view3D) {
-    stopAnimation();
-    endChain();
-  }
-  refreshAll();
-});
-$<HTMLInputElement>('exaggeration').addEventListener('input', (e) => { cam3d.exaggeration = Number((e.target as HTMLInputElement).value); redraw(); });
 $('fit').addEventListener('click', () => { cam.fit(doc.points); redraw(); });
 $<HTMLInputElement>('showCircles').addEventListener('change', (e) => { ov.showCircumcircle = (e.target as HTMLInputElement).checked; redraw(); });
 $<HTMLInputElement>('showVoronoi').addEventListener('change', (e) => {
@@ -734,8 +631,6 @@ new ResizeObserver(() => {
   canvas.height = Math.round(h * dpr);
   cam.width = w;
   cam.height = h;
-  cam3d.width = w;
-  cam3d.height = h;
   if (firstLayout) {
     cam.fit(doc.points.length ? doc.points : [{ x: 0, y: 0 }, { x: 1000, y: 800 }]);
     firstLayout = false;

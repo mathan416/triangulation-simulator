@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Triangulation Simulator 3</title>
+  <title>Triangulation Simulator 2</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M2 14 8 2l6 12z M8 2v12 M2 14l9-5%22 fill=%22none%22 stroke=%22%232f5d9e%22 stroke-width=%221.4%22/%3E%3C/svg%3E">
 </head>
 <body>
   <aside id="sidebar">
     <header>
-      <h1>Triangulation Simulator <span>3.0</span></h1>
+      <h1>Triangulation Simulator <span>2.0</span></h1>
       <p class="sub">After the 1998 Carleton honours project</p>
     </header>
 
@@ -29,24 +29,6 @@
       <select id="method"></select>
       <p class="hint" id="methodHint"></p>
       <label class="check" id="insideOnlyRow"><input type="checkbox" id="insideOnly"> Only inside constraint loops</label>
-    </section>
-
-    <section>
-      <h2>Shading &amp; terrain</h2>
-      <label class="stack">Shade by <select id="shadeMode"></select></label>
-      <label class="stack" id="compareRow">Compare with <select id="compareWith"></select></label>
-      <div class="row">
-        <select id="terrainKind" title="Height model"></select>
-        <button id="terrainApply" title="Give every point a height from this terrain">Add heights</button>
-        <button id="terrainRemove">Remove</button>
-      </div>
-      <label class="check"><input type="checkbox" id="showContours"> Contour lines</label>
-      <label class="check"><input type="checkbox" id="use3D"> Measure distances over the terrain (3D)</label>
-      <div class="row">
-        <button id="view3d">3D view</button>
-        <label class="inline">Height × <input type="range" id="exaggeration" min="0.5" max="5" step="0.25" value="1.5"></label>
-      </div>
-      <p class="hint" id="terrainHint"></p>
     </section>
 
     <section>
@@ -79,7 +61,6 @@
           <option value="grid">Grid (cocircular)</option>
           <option value="circle">Circle (cocircular)</option>
           <option value="polygon">Random polygon</option>
-          <option value="terrain">Terrain (points + heights)</option>
         </select>
         <input type="number" id="genCount" value="60" min="3" max="100000" step="1">
         <button id="genBtn">Generate</button>

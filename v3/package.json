@@ -1,0 +1,21 @@
+{
+  "name": "triangulation-simulator",
+  "version": "3.0.0",
+  "description": "Triangulation Simulator v2 – exact Delaunay, constrained Delaunay, greedy and ear-clipping triangulations, shading, terrain (TIN) and dilation analysis",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "bench": "node bench/bench.ts",
+    "typecheck": "tsc -p .",
+    "build": "tsc -p tsconfig.web.json",
+    "start": "npm run build && node scripts/serve.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

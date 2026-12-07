@@ -11,7 +11,7 @@ More screenshots in the [project README](../README.md#gallery).
 Requires Node ≥ 23.6 (runs TypeScript directly).
 
     npm start         # build the app and serve it at http://localhost:5173/
-    npm test          # 81 tests, including regressions for each v1 bug
+    npm test          # 65 tests, including regressions for each v1 bug
     npm run bench     # timing + dilation comparison
     npm run typecheck
 
@@ -31,11 +31,6 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
   edge illegal), greedy candidates, ear clipping and constraint insertion
   (P = play, ← → = step, Esc = back to result).
 - **Voronoi diagram** overlay (the dual of the Delaunay triangulation).
-- **Shade by** (v3): triangle quality (smallest angle), stretch from a point, worst stretch per point
-  (Voronoi cells), difference from another method, or elevation. Every mode has a legend.
-- **Terrain** (v3): add heights from a model (hills, ridge, volcano, plane) or generate “Terrain”;
-  hill-shading, contour lines, a **3D view** (drag to orbit, vertical exaggeration), height error
-  against the model, and shortest paths / stretch measured over the surface in 3D.
 - Hover a triangle to see its circumcircle. Wheel to zoom, Space/Alt/middle-drag to pan, F to fit.
 - Generators (random, clustered, grid, circle, polygon), undo/redo (⌘Z / ⇧⌘Z), autosave,
   open JSON **or v1 (1998) files**, save JSON, export SVG/PNG.
@@ -51,9 +46,7 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
 | `triangulation/ear-clipping.ts` | Either winding, rejects non-simple input, handles straight vertices |
 | `analysis/paths.ts` | Dijkstra shortest paths and all-pairs dilation (stretch factor) |
 | `triangulation/edge-flip.ts` | Sweep triangulation + Lawson flipping to Delaunay (any start triangulation) |
-| `analysis/voronoi.ts` | Voronoi diagram as the Delaunay dual (finite edges + rays) and clipped cells |
-| `analysis/quality.ts` | Triangle quality (smallest angle, slivers) |
-| `analysis/terrain.ts` | Height models, normals, hill-shading, contours, interpolation error |
+| `analysis/voronoi.ts` | Voronoi diagram as the Delaunay dual (finite edges + rays) |
 | `triangulation/mesh.ts` | Directed-edge triangle mesh with O(1) adjacency and flips |
 | `triangulation/constrained-delaunay.ts` | CDT by cavity retriangulation (Anglada); even–odd interior extraction |
 | `geometry/constraints.ts` | Splits constraints at points they pass through; rejects crossings |

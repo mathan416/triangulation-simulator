@@ -2,8 +2,6 @@ import type { Edge, Point, Triangle } from '../geometry/types.ts';
 import type { ComputeResult, Frame } from './compute.ts';
 import type { DocState } from './model.ts';
 import type { VoronoiEdge } from '../analysis/voronoi.ts';
-import type { ContourSegment } from '../analysis/terrain.ts';
-import type { Legend, Shading } from './shading.ts';
 
 /** World (y up) ↔ screen (CSS pixels, y down). */
 export class Camera {
@@ -73,8 +71,6 @@ export interface Overlay {
   worstLabel: string[] | null;
   frame: Frame | null;
   voronoi: readonly VoronoiEdge[] | null;
-  shading: Shading | null;
-  contours: { segments: ContourSegment[]; interval: number } | null;
 }
 
 export const COLORS = {
@@ -112,44 +108,6 @@ export function draw(
   drawGrid(ctx, cam);
 
   const frame = ov.frame;
-
-  // Shading (measurement colours), under everything else
-  if (ov.shading && !frame) {
-    for (const c of ov.shading.cells ?? []) {
-      ctx.fillStyle = c.color;
-      ctx.beginPath();
-      c.poly.forEach((p, k) => {
-        const s = cam.toScreen(p);
-        if (k) ctx.lineTo(s.x, s.y);
-        else ctx.moveTo(s.x, s.y);
-      });
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    const fills = ov.shading.triangleFill;
-    if (fills) {
-      result.triangles.forEach((t, i) => {
-        const f = fills[i];
-        if (!f) return;
-        ctx.fillStyle = f;
-        fillTriangle(ctx, S, t);
-        // Hairline in the same colour hides anti-aliasing seams between neighbours.
-        ctx.strokeStyle = f;
-        ctx.lineWidth = 0.6;
-        ctx.stroke();
-      });
-    }
-  }
-
-  // Contour lines (terrain)
-  if (ov.contours && !frame) {
-    const major = ov.contours.interval * 5;
-    // Drawn after the edges (below) so they read on top; here we only remember them.
-    void major;
-  }
 
   // Filled triangles (animation)
   for (const f of frame?.fills ?? []) {
@@ -204,41 +162,11 @@ export function draw(
     ctx.setLineDash([]);
   }
 
-  // Edges: animation frame or final result. Over shading they step back so the colours carry the picture.
+  // Edges: animation frame or final result
   const edges = frame ? frame.edges.slice(0, frame.edgeCount ?? frame.edges.length) : result.edges;
-  const shaded = !frame && !!(ov.shading?.triangleFill || ov.shading?.cells);
-  ctx.strokeStyle = shaded ? (points.length > 150 ? 'rgba(29, 36, 51, 0.16)' : 'rgba(29, 36, 51, 0.35)') : COLORS.edge;
+  ctx.strokeStyle = COLORS.edge;
   ctx.lineWidth = 1;
   strokeEdges(ctx, S, edges);
-
-  // Contour lines on top of the surface: a light halo under a dark line reads on light and dark tints.
-  if (ov.contours && !frame) {
-    const major = ov.contours.interval * 5;
-    const isMajor = (level: number) => Math.abs(level / major - Math.round(level / major)) < 1e-9;
-    for (const pass of ['halo', 'line'] as const) {
-      for (const heavy of [false, true]) {
-        ctx.strokeStyle = pass === 'halo' ? 'rgba(255, 250, 240, 0.28)' : heavy ? 'rgba(45, 25, 10, 0.95)' : 'rgba(45, 25, 10, 0.7)';
-        ctx.lineWidth = (heavy ? 1.7 : 1) + (pass === 'halo' ? 1.2 : 0);
-        ctx.beginPath();
-        for (const seg of ov.contours.segments) {
-          if (isMajor(seg.level) !== heavy) continue;
-          const a = cam.toScreen(seg.a), b = cam.toScreen(seg.b);
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-        }
-        ctx.stroke();
-      }
-    }
-  }
-
-  // Edges that only the compared method has (difference shading)
-  if (ov.shading?.extraEdges && !frame) {
-    ctx.strokeStyle = ov.shading.extraEdges.color;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
-    strokeEdges(ctx, S, ov.shading.extraEdges.edges);
-    ctx.setLineDash([]);
-  }
 
   // Constraints
   ctx.strokeStyle = COLORS.constraint;
@@ -374,8 +302,6 @@ export function draw(
   }
   if (ov.pathLabel && !frame && points[ov.pathLabel.at]) drawLabel(ctx, cam, S(ov.pathLabel.at), ov.pathLabel.lines, ov.pathLabel.bad);
 
-  if (ov.shading?.legend && !frame) drawLegend(ctx, cam, ov.shading.legend);
-
   if (ov.showLabels && points.length <= 400) {
     ctx.fillStyle = '#3d4657';
     ctx.font = '11px ui-monospace, Menlo, monospace';
@@ -383,75 +309,6 @@ export function draw(
       const s = S(i);
       ctx.fillText(String(i), s.x + 6, s.y - 6);
     });
-  }
-}
-
-/** Legend panel, bottom-left. Text stays in text ink; colour only on the swatches and ramp. */
-export function drawLegend(ctx: CanvasRenderingContext2D, cam: { width: number; height: number }, legend: Legend): void {
-  ctx.font = '12px system-ui, -apple-system, sans-serif';
-  const pad = 10, lh = 17, rampW = 180, rampH = 10;
-  const texts = [...(legend.swatches ?? []).map((s) => '      ' + s.label), legend.note ?? ''];
-  let w = Math.max(rampW + 2 * pad, ...texts.map((t) => ctx.measureText(t).width + 2 * pad));
-  ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-  w = Math.max(w, ctx.measureText(legend.title).width + 2 * pad);
-  ctx.font = '12px system-ui, -apple-system, sans-serif';
-  let h = pad + lh;
-  if (legend.ramp) h += rampH + lh + 4;
-  h += (legend.swatches?.length ?? 0) * lh;
-  if (legend.note) h += lh;
-  h += pad - 4;
-  w = Math.min(w, cam.width - 24);
-  const x = 12, y = cam.height - h - 52;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-  ctx.strokeStyle = '#d9d4c9';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 7);
-  ctx.fill();
-  ctx.stroke();
-  let cy = y + pad + 11;
-  ctx.fillStyle = '#1d2433';
-  ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-  ctx.fillText(legend.title, x + pad, cy);
-  ctx.font = '12px system-ui, -apple-system, sans-serif';
-  if (legend.ramp) {
-    cy += 8;
-    const g = ctx.createLinearGradient(x + pad, 0, x + pad + rampW, 0);
-    legend.ramp.colors.forEach((c, i) => g.addColorStop(i / (legend.ramp!.colors.length - 1), c));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.roundRect(x + pad, cy, rampW, rampH, 3);
-    ctx.fill();
-    cy += rampH + 14;
-    ctx.fillStyle = '#3d4657';
-    ctx.fillText(legend.ramp.from, x + pad, cy);
-    const tw = ctx.measureText(legend.ramp.to).width;
-    ctx.fillText(legend.ramp.to, x + pad + rampW - tw, cy);
-  }
-  for (const s of legend.swatches ?? []) {
-    cy += lh;
-    if (s.dashed) {
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 3]);
-      ctx.beginPath();
-      ctx.moveTo(x + pad, cy - 4);
-      ctx.lineTo(x + pad + 22, cy - 4);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    } else {
-      ctx.fillStyle = s.color;
-      ctx.beginPath();
-      ctx.roundRect(x + pad, cy - 10, 22, 11, 3);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#1d2433';
-    ctx.fillText(s.label, x + pad + 30, cy);
-  }
-  if (legend.note) {
-    cy += lh;
-    ctx.fillStyle = '#6b7280';
-    ctx.fillText(legend.note, x + pad, cy);
   }
 }
 
