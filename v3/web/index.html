@@ -11,14 +11,15 @@
   <aside id="sidebar">
     <header>
       <h1>Triangulation Simulator <span>3.0</span></h1>
-      <p class="sub">After the 1998 Carleton honours project</p>
+      <button id="aboutBtn" class="link about-link" title="About this app (?)">About</button>
+      <p class="sub">See how points become triangles, step by step</p>
     </header>
 
     <section>
       <h2>Tool</h2>
       <div class="segmented" id="tools">
         <button data-tool="point" title="Click to add, drag to move, right-click or Shift-click to delete (1)">Points</button>
-        <button data-tool="constraint" title="Click points to draw constrained edges; click the first point again or right-click to finish (2)">Constraints</button>
+        <button data-tool="constraint" title="Click points to draw edges the triangulation must keep; click the first point again or right-click to finish (2)">Constraints</button>
         <button data-tool="path" title="Click two points for the shortest path along edges (3)">Shortest path</button>
       </div>
       <p class="hint" id="toolHint"></p>
@@ -68,8 +69,8 @@
       <dl id="stats"></dl>
       <label class="stack">Spanning ratio against
         <select id="measure">
-          <option value="visibility">Visibility graph (thesis)</option>
-          <option value="straight">Straight lines (dilation)</option>
+          <option value="visibility">Paths around constraints (thesis)</option>
+          <option value="straight">Straight lines</option>
         </select>
       </label>
       <p class="hint" id="measureHint"></p>
@@ -84,8 +85,8 @@
         <select id="genKind">
           <option value="uniform">Random</option>
           <option value="clustered">Clustered</option>
-          <option value="grid">Grid (cocircular)</option>
-          <option value="circle">Circle (cocircular)</option>
+          <option value="grid" title="Many points share a circle: a hard case for Delaunay">Grid</option>
+          <option value="circle" title="All points on one circle: a hard case for Delaunay">Circle</option>
           <option value="polygon">Random polygon</option>
           <option value="terrain">Terrain (points + heights)</option>
         </select>
@@ -98,7 +99,7 @@
         <button id="clear">Clear</button>
         <button id="fit" title="F">Fit</button>
       </div>
-      <label class="check"><input type="checkbox" id="showCircles" checked> Circumcircle under cursor</label>
+      <label class="check"><input type="checkbox" id="showCircles" checked> Circle through the triangle under the cursor</label>
       <label class="check"><input type="checkbox" id="showVoronoi"> Voronoi diagram</label>
       <label class="check"><input type="checkbox" id="showLabels"> Point numbers</label>
     </section>
@@ -120,6 +121,58 @@
     <div id="error" hidden></div>
     <div id="status"></div>
   </main>
+
+  <dialog id="about" aria-labelledby="aboutTitle">
+    <form method="dialog" class="about-close"><button aria-label="Close">✕</button></form>
+    <h2 id="aboutTitle">Triangulation Simulator <span>3.0</span></h2>
+    <p class="lead">Put down some points and watch them become triangles. Compare different ways of
+      doing it, step through each one, measure how direct the routes along the edges are, and see
+      the result as a landscape in 3D.</p>
+
+    <h3>Getting started</h3>
+    <ol>
+      <li><b>Add points:</b> click on the canvas, or choose a pattern under <i>Points</i> and press <i>Generate</i>.</li>
+      <li><b>Choose a method</b> under <i>Triangulation</i>. The triangles update as you edit.</li>
+      <li><b>Press Play</b> under <i>Animate</i> to watch the method work, one step at a time.</li>
+      <li><b>Measure:</b> pick the <i>Shortest path</i> tool and click two points, or press
+        <i>Compute spanning ratio</i> to find the least direct pair.</li>
+      <li><b>Explore:</b> shade the triangles, add a terrain and switch to the 3D view.</li>
+    </ol>
+
+    <h3>A few ideas</h3>
+    <dl class="terms">
+      <dt>Triangulation</dt><dd>Joining points with straight edges that never cross, until the space between them is all triangles.</dd>
+      <dt>Delaunay</dt><dd>The triangulation where no point falls inside the circle through any triangle’s corners. It avoids thin triangles. The app builds it three different ways.</dd>
+      <dt>Greedy</dt><dd>Add the shortest edges first, skipping any that would cross one already added.</dd>
+      <dt>Constraints</dt><dd>Edges you draw that the triangulation has to keep, like walls or roads.</dd>
+      <dt>Spanning ratio</dt><dd>How much longer the route along the edges is than the best direct route, for the worst pair of points. 1 would be perfect.</dd>
+    </dl>
+
+    <h3>Where it came from</h3>
+    <p>Version 1 was written in 1998 by Iain Bennett for a Carleton University School of Computer
+      Science honours project, <i>A Comparison of the Spanning Ratio of Delaunay and Greedy
+      Triangulations</i>, supervised by Prosenjit K. Bose. In 2026 the program was recovered and
+      rebuilt. Version 2 fixed the original’s bugs, and version 3 added shading, terrain and 3D.
+      The original 1998 algorithms are included too, bugs and all: choose a method marked
+      “1998 program” to compare.</p>
+    <p class="links">
+      <a href="https://github.com/mathan416/triangulation-simulator" target="_blank" rel="noopener">Source code</a> ·
+      <a href="https://github.com/mathan416/triangulation-simulator/blob/main/v1/docs/thesis.md" target="_blank" rel="noopener">The 1998 thesis</a> ·
+      <a href="https://github.com/mathan416/triangulation-simulator/blob/main/v1/docs/software-documentation.md" target="_blank" rel="noopener">1998 user guide</a> ·
+      <a href="https://github.com/mathan416/triangulation-simulator/blob/main/v1/docs/programming-documentation.md" target="_blank" rel="noopener">1998 programmer’s guide</a>
+    </p>
+
+    <h3>Keyboard</h3>
+    <dl class="keys">
+      <dt>1 2 3</dt><dd>Points, Constraints, Shortest path tools</dd>
+      <dt>P</dt><dd>Play or pause the animation</dd>
+      <dt>← →</dt><dd>Step back or forward</dd>
+      <dt>Esc</dt><dd>Back to the finished result</dd>
+      <dt>Ctrl/⌘ Z</dt><dd>Undo (add Shift to redo)</dd>
+      <dt>F</dt><dd>Fit the points to the window</dd>
+      <dt>?</dt><dd>This page</dd>
+    </dl>
+  </dialog>
 
   <script type="module" src="dist/ui/main.js"></script>
 </body>

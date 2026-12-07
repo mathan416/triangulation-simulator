@@ -13,7 +13,7 @@ More screenshots in the [project README](../README.md#gallery).
 Requires Node ≥ 23.6 (runs TypeScript directly).
 
     npm start         # build the app and serve it at http://localhost:5173/
-    npm test          # 90 tests, including regressions for each v1 bug
+    npm test          # 93 tests, including regressions for each v1 bug
     npm run bench     # timing + dilation comparison
     npm run typecheck
 
@@ -39,7 +39,11 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
 - **Animate:** step through divide-and-conquer merges (dividing line, lower tangent, cross edges,
   deletions), Bowyer–Watson cavities, the sweep + Lawson flips (with the circle that makes each
   edge illegal), greedy candidates, ear clipping and constraint insertion
-  (P = play, ← → = step, Esc = back to result).
+  (P = play, ← → = step, Esc = back to result). **About** (top right, or press ?) has a quick-start guide,
+  the main ideas in plain words, and the project's history; it opens by itself on the first visit.
+  Every method animates, including the 1998
+  algorithms, at any size: runs longer than 600 steps show every k-th step, always including the
+  start and the finished result.
 - **Voronoi diagram** overlay (the dual of the Delaunay triangulation).
 - **Shade by** (v3): triangle quality (smallest angle), stretch from a point, worst stretch per point
   (Voronoi cells), difference from another method, or elevation. Every mode has a legend.

@@ -16,18 +16,18 @@ export type Method =
   | 'greedy-constrained-1998';
 
 export const METHODS: { id: Method; label: string; hint: string }[] = [
-  { id: 'delaunay-dc', label: 'Delaunay — divide & conquer', hint: 'Guibas–Stolfi, O(n log n); animate to watch the merges' },
-  { id: 'delaunay-bw', label: 'Delaunay — Bowyer–Watson', hint: 'Incremental insertion; animate to watch each cavity' },
-  { id: 'delaunay-flip', label: 'Delaunay — edge flipping (Lawson)', hint: 'Sweep triangulation, then flip illegal edges until none remain' },
-  { id: 'cdt', label: 'Constrained Delaunay', hint: 'Draw constraints with the Constraint tool' },
-  { id: 'greedy', label: 'Greedy', hint: 'Shortest non-crossing edges first, O(n³)' },
-  { id: 'greedy-constrained', label: 'Constrained Greedy', hint: 'Greedy that keeps every constraint' },
-  { id: 'ear-clipping', label: 'Ear clipping (polygon)', hint: 'Points in click order form the polygon (v1 "Otectomy")' },
-  { id: 'delaunay-1998', label: 'Delaunay (1998 program)', hint: 'Your 1998 O(n⁴) algorithm, bugs included: integer circle test, so edges can be crossed or missing' },
-  { id: 'greedy-1998', label: 'Greedy (1998 program)', hint: 'Your 1998 greedy triangulation (quicksort version), as written' },
-  { id: 'cdt-1998', label: 'Constricted Delaunay (1998 program)', hint: 'Your 1998 constrained Delaunay: remove crossing edges, refill each side (thesis Fig. 2.1)' },
-  { id: 'greedy-constrained-1998', label: 'Constricted Greedy (1998 program)', hint: 'Your 1998 constrained greedy, as written' },
-  { id: 'none', label: 'None', hint: 'Points and constraints only' },
+  { id: 'delaunay-dc', label: 'Delaunay — divide & conquer', hint: 'Splits the points in half, triangulates each half, then stitches them together. Fast: try Play to watch the merges' },
+  { id: 'delaunay-bw', label: 'Delaunay — Bowyer–Watson', hint: 'Adds points one at a time, replacing the triangles each new point disturbs' },
+  { id: 'delaunay-flip', label: 'Delaunay — edge flipping (Lawson)', hint: 'Starts with any triangulation, then flips edges one by one until every triangle is as round as possible' },
+  { id: 'cdt', label: 'Constrained Delaunay', hint: 'Delaunay that keeps the edges you draw with the Constraints tool' },
+  { id: 'greedy', label: 'Greedy', hint: 'Adds the shortest edges first, skipping any that would cross one already added' },
+  { id: 'greedy-constrained', label: 'Constrained Greedy', hint: 'Greedy that keeps the edges you draw with the Constraints tool' },
+  { id: 'ear-clipping', label: 'Ear clipping (polygon)', hint: 'Joins the points in the order you added them into a polygon, then cuts off one corner ("ear") at a time. The 1998 program called this Otectomy' },
+  { id: 'delaunay-1998', label: 'Delaunay (1998 program)', hint: 'An O(n⁴) algorithm, bugs included: its circle test rounds to whole numbers, so edges can cross or go missing' },
+  { id: 'greedy-1998', label: 'Greedy (1998 program)', hint: 'The 1998 greedy triangulation, exactly as written' },
+  { id: 'cdt-1998', label: 'Constricted Delaunay (1998 program)', hint: 'The 1998 constrained Delaunay: removes edges crossing each constraint, then refills each side (thesis Figure 2.1)' },
+  { id: 'greedy-constrained-1998', label: 'Constricted Greedy (1998 program)', hint: 'The 1998 constrained greedy, exactly as written' },
+  { id: 'none', label: 'None', hint: 'Just the points and constraints, no triangles' },
 ];
 
 export interface DocState {
@@ -217,10 +217,13 @@ export function generate(kind: Generator, n: number, seed = Date.now()): { point
       return { points: Array.from({ length: n }, () => round({ x: 20 + r() * (W - 40), y: 20 + r() * (H - 40) })), constraints: [] };
     case 'polygon': {
       // Random star-shaped polygon, with its boundary as constraints.
+      // Star-shaped (vertices in increasing angle around the centre), so always simple with exact
+      // coordinates. Rounding to whole units is only safe while neighbours are well apart.
       const m = Math.max(3, n);
+      const snap = m <= 150 ? round : (p: Point) => p;
       const points = Array.from({ length: m }, (_, k) => {
         const t = ((k + 0.1 + 0.8 * r()) * 2 * Math.PI) / m, rad = 120 + r() * 260;
-        return round({ x: W / 2 + Math.cos(t) * rad, y: H / 2 + Math.sin(t) * rad });
+        return snap({ x: W / 2 + Math.cos(t) * rad, y: H / 2 + Math.sin(t) * rad });
       });
       return { points, constraints: points.map((_, k): Edge => (k < (k + 1) % m ? [k, (k + 1) % m] : [(k + 1) % m, k])) };
     }

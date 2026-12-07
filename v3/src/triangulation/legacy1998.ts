@@ -110,10 +110,23 @@ class Circle {
   }
 }
 
+/** Hook for animation: called at each step with a caption and what to highlight. */
+export interface Observer1998 {
+  step(caption: string, highlight: {
+    triangle?: readonly [Node, Node, Node];
+    candidate?: { link: Link; accepted: boolean };
+    removed?: readonly Link[];
+    /** Edges at this step (the array is live: copy if kept); only the first `count` if given. */
+    edges: readonly Link[];
+    count?: number;
+  }): void;
+}
+
 export class Doc1998 {
   readonly nodes: Node[] = [];
   readonly constraints: Link[] = [];
   edges: Link[] = [];
+  observer: Observer1998 | null = null;
 
   /** Plot points with the left button: m_CTDNodes.Add (IDs 0..n-1). */
   constructor(points: readonly { x: number; y: number }[]) {
@@ -148,6 +161,9 @@ export class Doc1998 {
           }
           if (free) {
             this.edges.push(link(points[i]!, points[j]!), link(points[j]!, points[k]!), link(points[i]!, points[k]!));
+            this.observer?.step('No other point is inside the circle through these three points: add the triangle', {
+              triangle: [points[i]!, points[j]!, points[k]!], edges: this.edges,
+            });
           }
         }
       }
@@ -179,6 +195,8 @@ export class Doc1998 {
     const E = this.edges.map((e, k) => [e, k] as const).sort((p, q) => p[0].weight - q[0].weight || p[1] - q[1]).map((p) => p[0]);
     let n = E.length;
     for (let i = 0; i < n; i++) {
+      const candidate = E[i]!;
+      const before = E.length;
       for (let j = i; j >= 0; j--) {
         if (i < 0) break; // (the C++ would read before the array; never reached in practice)
         const ei = E[i]!, ej = E[j]!;
@@ -187,6 +205,12 @@ export class Doc1998 {
           n = E.length;
           i--;
         }
+      }
+      if (this.observer) {
+        const accepted = E.length === before;
+        this.observer.step(accepted ? 'This edge crosses no shorter edge kept so far: keep it' : 'This edge crosses a shorter edge already kept: drop it', {
+          candidate: { link: candidate, accepted }, edges: E, count: Math.max(0, i + 1),
+        });
       }
     }
     this.edges = E;
@@ -214,6 +238,12 @@ export class Doc1998 {
     for (const c of this.constraints) {
       if (this.constrainedExistsInEdges(c)) continue;
       const upper: Node[] = [], lower: Node[] = [];
+      if (this.observer) {
+        const crossing = this.edges.filter((e) => intersect(c.a, c.b, e.a, e.b));
+        this.observer.step(`This constraint crosses ${crossing.length} edge${crossing.length === 1 ? '' : 's'}: remove them`, {
+          candidate: { link: c, accepted: true }, removed: crossing, edges: this.edges,
+        });
+      }
       for (let i = 0; i <= this.edges.length - 1; i++) {
         const e = this.edges[i]!;
         if (intersect(c.a, c.b, e.a, e.b)) {
@@ -235,6 +265,9 @@ export class Doc1998 {
       this.edges.push(c);
       if (upper.length >= 2) retriangulate(upper);
       if (lower.length >= 2) retriangulate(lower);
+      this.observer?.step('Re-triangulate the points on each side with the same method', {
+        candidate: { link: c, accepted: true }, edges: this.edges,
+      });
     }
   }
 
@@ -253,6 +286,7 @@ export class Doc1998 {
    * the edge at position i `number − 1` times (whatever has shifted into that slot).
    */
   cleanUpEdges(): void {
+    this.observer?.step('Remove duplicate edges (CleanUpEdges)', { edges: this.edges });
     const E = this.edges;
     for (let i = 0; i < E.length; i++) {
       let number = this.findEdgeLinks(E[i]!.a, E[i]!.b);
@@ -399,11 +433,22 @@ export interface Legacy1998Result {
  * the 1998 program's CPoint stored them; edges are mapped back to the first point at
  * each rounded position. `reportRatioUpTo` limits the O(n³) 1998 spanning-ratio run.
  */
+/** One animation step of a 1998 method, in the caller's point indices. */
+export interface Step1998 {
+  readonly caption: string;
+  /** Current edges (computed on demand, so skipped steps cost nothing). */
+  edges(): [number, number][];
+  readonly triangle?: [number, number, number];
+  readonly candidate?: { edge: [number, number]; accepted: boolean };
+  removed?(): [number, number][];
+}
+
 export function triangulate1998(
   points: readonly { x: number; y: number }[],
   constraints: readonly (readonly [number, number])[],
   method: Legacy1998Method,
   reportRatioUpTo = 150,
+  onStep?: (step: Step1998) => void,
 ): Legacy1998Result {
   const rounded = points.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
   const index = new Map<string, number>();
@@ -415,8 +460,24 @@ export function triangulate1998(
     ? constraints.map(([a, b]) => [local.get(index.get(`${rounded[a]!.x},${rounded[a]!.y}`)!)!, local.get(index.get(`${rounded[b]!.x},${rounded[b]!.y}`)!)!] as [number, number]).filter(([a, b]) => a !== b)
     : [];
 
+  const toIndex = (n: Node) => index.get(`${n.x},${n.y}`)!;
+  const pair = (l: Link): [number, number] => [toIndex(l.a), toIndex(l.b)];
   const run = () => {
     const doc = new Doc1998(usePoints);
+    if (onStep) {
+      doc.observer = {
+        step(caption, h) {
+          const live = h.edges, count = h.count ?? h.edges.length;
+          onStep({
+            caption,
+            edges: () => live.slice(0, count).map(pair),
+            triangle: h.triangle ? [toIndex(h.triangle[0]), toIndex(h.triangle[1]), toIndex(h.triangle[2])] : undefined,
+            candidate: h.candidate ? { edge: pair(h.candidate.link), accepted: h.candidate.accepted } : undefined,
+            removed: h.removed ? () => h.removed!.map(pair) : undefined,
+          });
+        },
+      };
+    }
     for (const [i, j] of useConstraints) doc.addConstraint(i, j);
     if (method === 'delaunay' || (method === 'cdt' && !useConstraints.length)) {
       doc.delaunay(doc.nodes);

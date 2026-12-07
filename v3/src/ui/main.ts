@@ -3,7 +3,7 @@ import { edgesConflict } from '../geometry/segments.ts';
 import { voronoiEdges } from '../analysis/voronoi.ts';
 import { delaunayDivideAndConquer } from '../triangulation/delaunay-divide-conquer.ts';
 import type { Point, Triangle } from '../geometry/types.ts';
-import { animationSupport, compute, dilation, recordFrames, type ComputeResult, type Frame } from './compute.ts';
+import { animationSupport, compute, dilation, friendlyError, recordAnimation, type ComputeResult, type Frame } from './compute.ts';
 import { download, parseDocument, toJson } from './io.ts';
 import {
   addConstraint, addPoint, applyTerrain, deleteConstraint, deletePoint, emptyDoc, generate, History, METHODS, movePoint, removeTerrain,
@@ -65,7 +65,7 @@ let showVoronoi = false;
 let chainStart: number | null = null;
 let pathTarget: number | null = null;
 
-const anim = { frames: [] as Frame[], index: 0, playing: false, timer: 0, error: null as string | null };
+const anim = { frames: [] as Frame[], index: 0, playing: false, timer: 0, error: null as string | null, steps: 0, stride: 1 };
 
 // ---------------------------------------------------------------------------
 // Updating
@@ -203,7 +203,7 @@ function refreshUi(): void {
     `<dt>Total edge length</dt><dd>${fmt(result.totalLength, 0)}</dd>` +
     result.notes.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('') +
     `<dt>Time</dt><dd>${fmt(result.ms, 2)} ms</dd>` +
-    `<dt>Exact-arithmetic fallbacks</dt><dd>${result.exactFallbacks}</dd>`;
+    `<dt title="Point pairs so close to a tie that ordinary arithmetic could not decide them, so they were checked exactly">Near-ties checked exactly</dt><dd>${result.exactFallbacks}</dd>`;
 
   const dOut = $('dilationOut');
   if (dil) {
@@ -231,14 +231,14 @@ function refreshUi(): void {
   $<HTMLSelectElement>('measure').value = measure;
   $('measureHint').textContent = doc.constraints.length
     ? measure === 'visibility'
-      ? 'Paths are compared with the shortest route that avoids the constraints (the thesis’s definition).'
-      : 'Paths are compared with straight lines, even through constraints (modern “dilation”).'
-    : 'With no constraints both definitions are the same.';
+      ? 'Each path is compared with the shortest route that goes around the constraints, as in the thesis.'
+      : 'Each path is compared with a straight line, even one through a constraint (also called “dilation”).'
+    : 'With no constraints, both give the same answer.';
 
   const msg = animationSupport(doc);
   const animMsg = $('animMsg');
   animMsg.textContent = anim.frames.length
-    ? `Step ${anim.index + 1} of ${anim.frames.length}`
+    ? `Step ${anim.index + 1} of ${anim.frames.length}` + (anim.stride > 1 ? ` · every ${ordinal(anim.stride)} of ${anim.steps.toLocaleString()} steps` : '')
     : (anim.error ?? msg ?? 'Press Play to watch the algorithm step by step.');
   animMsg.classList.toggle('warn', !anim.frames.length && anim.error !== null);
   for (const id of ['animPlay', 'animStep', 'animBack']) $<HTMLButtonElement>(id).disabled = msg !== null && !anim.frames.length;
@@ -288,6 +288,7 @@ function scene3D(): Scene3D {
     }
     const role = new Map((f.fills ?? []).map((x) => [triKey(x.tri), FRAME_COLORS[x.role]]));
     const lines: Scene3D['lines'][number][] = [{ edges: doc.constraints, color: '#1f8a4c', width: 3 }];
+    if (f.removedEdges?.length) lines.push({ edges: f.removedEdges, color: '#d64541', width: 2.5, dashed: true });
     if (f.candidate) {
       lines.push({ edges: [f.candidate.edge], color: f.candidate.accepted ? '#27ae60' : '#d64541', width: 4, dashed: !f.candidate.accepted });
     }
@@ -364,6 +365,11 @@ function toggleSpin(): void {
 // Animation
 // ---------------------------------------------------------------------------
 
+function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+  return `${n}${s}`;
+}
+
 function startAnimation(): boolean {
   if (anim.frames.length) return true;
   anim.error = null;
@@ -372,9 +378,12 @@ function startAnimation(): boolean {
     return false;
   }
   try {
-    anim.frames = recordFrames(doc);
+    const recording = recordAnimation(doc);
+    anim.frames = recording.frames;
+    anim.steps = recording.steps;
+    anim.stride = recording.stride;
   } catch (e) {
-    anim.error = `Can't animate: ${e instanceof Error ? e.message : String(e)}`;
+    anim.error = `Can't animate: ${friendlyError(e)}`;
     return false;
   }
   anim.index = 0;
@@ -400,6 +409,24 @@ function tick(): void {
   anim.timer = window.setTimeout(tick, 1000 / Number($<HTMLInputElement>('animSpeed').value));
 }
 
+/**
+ * Run `then` once the animation is recorded. Recording a large input can take a moment,
+ * so the first time a "Preparing" message is shown and painted before the work starts.
+ */
+let preparing = false;
+function withRecording(then: () => void): void {
+  if (anim.frames.length) return then();
+  if (preparing) return;
+  preparing = true;
+  $('animMsg').textContent = 'Preparing the animation…';
+  $('animMsg').classList.remove('warn');
+  setTimeout(() => {
+    preparing = false;
+    if (startAnimation()) then();
+    else refreshUi();
+  }, 30);
+}
+
 function togglePlay(): void {
   if (anim.playing) {
     anim.playing = false;
@@ -407,18 +434,19 @@ function togglePlay(): void {
     refreshUi();
     return;
   }
-  if (!startAnimation()) return refreshUi();
-  if (anim.index >= anim.frames.length - 1) anim.index = 0;
-  anim.playing = true;
-  showFrame(anim.index);
-  anim.timer = window.setTimeout(tick, 1000 / Number($<HTMLInputElement>('animSpeed').value));
+  withRecording(() => {
+    if (anim.index >= anim.frames.length - 1) anim.index = 0;
+    anim.playing = true;
+    showFrame(anim.index);
+    anim.timer = window.setTimeout(tick, 1000 / Number($<HTMLInputElement>('animSpeed').value));
+  });
 }
-
 function step(delta: number): void {
-  if (!startAnimation()) return refreshUi();
-  anim.playing = false;
-  clearTimeout(anim.timer);
-  showFrame(ov.frame ? anim.index + delta : delta > 0 ? 0 : anim.frames.length - 1);
+  withRecording(() => {
+    anim.playing = false;
+    clearTimeout(anim.timer);
+    showFrame(ov.frame ? anim.index + delta : delta > 0 ? 0 : anim.frames.length - 1);
+  });
 }
 
 function stopAnimation(): void {
@@ -640,8 +668,27 @@ function setTool(t: Tool): void {
 // Keyboard
 // ---------------------------------------------------------------------------
 
+// About
+const aboutDialog = $<HTMLDialogElement>('about');
+$('aboutBtn').addEventListener('click', () => aboutDialog.showModal());
+aboutDialog.addEventListener('click', (e) => {
+  if (e.target !== aboutDialog) return;
+  // Clicks on the dialog's own padding also target it: close only when outside its box.
+  const r = aboutDialog.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) aboutDialog.close();
+});
+if (!localStorage.getItem('triangulation-v3-about-seen')) {
+  localStorage.setItem('triangulation-v3-about-seen', '1');
+  aboutDialog.showModal();
+}
+
 window.addEventListener('keydown', (e) => {
+  if (aboutDialog.open) return; // the dialog handles its own keys (Esc closes it)
   if ((e.target as HTMLElement).matches('input[type=number], select')) return;
+  if (e.key === '?') {
+    aboutDialog.showModal();
+    return;
+  }
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === 'z') {
     e.preventDefault();

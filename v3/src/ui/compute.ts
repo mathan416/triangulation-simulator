@@ -118,7 +118,7 @@ export function compute(doc: DocState, options: ComputeOptions = {}): ComputeRes
       }
     }
   } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
+    error = friendlyError(e);
   }
   const ms = performance.now() - t0;
   return {
@@ -197,6 +197,23 @@ function terrainNotes(doc: DocState, triangles: readonly Triangle[]): [string, s
   return [['Height error (RMS)', e.rms.toFixed(2)], ['Height error (max)', e.max.toFixed(2)]];
 }
 
+/** Turn an error from the algorithms into a sentence for the user. */
+export function friendlyError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  let m: RegExpMatchArray | null;
+  if ((m = msg.match(/^constraints (\d+)–(\d+) and (\d+)–(\d+) cross$/))) {
+    return `Constraints ${m[1]}–${m[2]} and ${m[3]}–${m[4]} cross each other. Constraints can meet at a point but not cross: delete one with the Constraints tool (right-click it).`;
+  }
+  if ((m = msg.match(/^polygon is not simple: edge (\d+) meets edge (\d+)$/))) {
+    return `Ear clipping joins the points in the order you added them, and those sides cross (after points ${m[1]} and ${m[2]}). Add the points in order around the shape, or choose another method.`;
+  }
+  if (/^a polygon needs at least 3 distinct vertices/.test(msg)) return 'Ear clipping needs at least 3 different points.';
+  if (msg === 'polygon has zero area') return 'The points all lie on one line, so there is no polygon to cut into triangles.';
+  if (/^ear clipping found no ear/.test(msg)) return 'Ear clipping could not find a corner to cut off: the polygon is too degenerate (points on top of or in line with each other).';
+  if ((m = msg.match(/^constraint (\d+)–(\d+) refers to a missing point$/))) return `Constraint ${m[1]}–${m[2]} refers to a point that no longer exists.`;
+  return msg.charAt(0).toUpperCase() + msg.slice(1);
+}
+
 // ---------------------------------------------------------------------------
 // Animation
 // ---------------------------------------------------------------------------
@@ -216,27 +233,85 @@ export interface Frame {
   readonly circle?: Triangle;
   /** World x of a vertical dividing line (divide and conquer). */
   readonly divider?: number;
+  /** Edges being removed at this step (drawn dashed red). */
+  readonly removedEdges?: readonly Edge[];
   readonly caption: string;
 }
 
-export const ANIMATION_LIMITS: Partial<Record<Method, number>> = {
-  'delaunay-bw': 400,
-  'delaunay-dc': 300,
-  'delaunay-flip': 300,
-  cdt: 600,
-  greedy: 120,
-  'greedy-constrained': 120,
-  'ear-clipping': 400,
-};
+/** Longest animation kept: longer runs show every k-th step (plus the start and the result). */
+export const MAX_FRAMES = 600;
 
+/** Why there is nothing to animate, or null if an animation can be recorded. */
 export function animationSupport(doc: DocState): string | null {
-  const limit = ANIMATION_LIMITS[doc.method];
-  if (limit === undefined) {
-    return 'Nothing to animate.';
-  }
-  if (doc.points.length > limit) return `Animation is limited to ${limit} points for this method.`;
+  if (doc.method === 'none') return 'Choose a triangulation method to animate it.';
   if (doc.points.length < 3) return 'Add at least 3 points.';
   return null;
+}
+
+/**
+ * Collects animation frames. `make` is only called for steps that are kept, so the
+ * cost of snapshotting the state is paid for at most MAX_FRAMES steps.
+ */
+class Recorder {
+  readonly frames: Frame[] = [];
+  steps = 0;
+  overflow = false;
+  private readonly stride: number;
+  private readonly cap: number;
+  constructor(stride: number, cap: number) {
+    this.stride = stride;
+    this.cap = cap;
+  }
+  private lastMake: (() => Frame) | null = null;
+  private lastKept = true;
+
+  step(make: () => Frame, force = false): void {
+    const keep = force || this.steps % this.stride === 0;
+    this.steps++;
+    this.lastMake = make;
+    this.lastKept = keep;
+    if (!keep) return;
+    if (this.frames.length >= this.cap) {
+      this.overflow = true;
+      return;
+    }
+    this.frames.push(make());
+  }
+
+  /** Always show the final step: after the run, the algorithm's state is the finished result. */
+  finish(): void {
+    if (!this.lastKept && this.lastMake && this.frames.length < this.cap) this.frames.push(this.lastMake());
+  }
+}
+
+export interface Recording {
+  readonly frames: Frame[];
+  /** Total steps the algorithm took. */
+  readonly steps: number;
+  /** Every `stride`-th step is shown (1 = all of them). */
+  readonly stride: number;
+}
+
+/**
+ * Record an animation of the selected method, whatever the input size: if the
+ * algorithm takes more than MAX_FRAMES steps it is run again keeping every k-th step.
+ * Throws (with a readable message) on invalid input.
+ */
+export function recordAnimation(doc: DocState): Recording {
+  const first = new Recorder(1, MAX_FRAMES);
+  record(doc, first);
+  first.finish();
+  if (!first.overflow) return { frames: first.frames, steps: first.steps, stride: 1 };
+  const stride = Math.ceil(first.steps / (MAX_FRAMES - 20));
+  const second = new Recorder(stride, Infinity);
+  record(doc, second);
+  second.finish();
+  return { frames: second.frames, steps: second.steps, stride };
+}
+
+/** Frames of the selected method (see recordAnimation). */
+export function recordFrames(doc: DocState): Frame[] {
+  return recordAnimation(doc).frames;
 }
 
 const real = (t: Triangle) => t[0] >= 0 && t[1] >= 0 && t[2] >= 0;
@@ -245,10 +320,8 @@ const triKey = (t: readonly number[]) => {
   return `${t[k]},${t[(k + 1) % 3]},${t[(k + 2) % 3]}`;
 };
 
-/** Record the frames of the selected method. Throws (with a readable message) on invalid input. */
-export function recordFrames(doc: DocState): Frame[] {
+function record(doc: DocState, rec: Recorder): void {
   const { points, constraints } = doc;
-  const frames: Frame[] = [];
   switch (doc.method) {
     case 'delaunay-bw': {
       const live = new Map<string, Triangle>();
@@ -257,35 +330,35 @@ export function recordFrames(doc: DocState): Frame[] {
         onSeed(t) {
           live.set(triKey(t), t);
           for (const v of t) inserted.add(v);
-          frames.push({
+          rec.step(() => ({
             edges: edgesOfTriangles([t]),
             fills: [{ tri: t, role: 'added' }],
             inserted: new Set(inserted),
-            caption: `Start with a triangle on three points (${t.join(', ')}); the outside is covered by "ghost" triangles`,
-          });
+            caption: `Start with one triangle on three points (${t.join(', ')})`,
+          }), true);
         },
         onInsert(p, cavity, created) {
           const removed = cavity.filter(real);
           inserted.add(p);
-          frames.push({
+          rec.step(() => ({
             edges: edgesOfTriangles([...live.values()]),
             fills: removed.map((tri) => ({ tri, role: 'removed' as const })),
             focus: p,
             inserted: new Set(inserted),
             caption: removed.length
-              ? `Insert point ${p}: the ${removed.length} triangle(s) whose circumcircle contains it form the cavity` +
-                (cavity.length > removed.length ? ' (it also lies outside the hull)' : '')
-              : `Insert point ${p}: it lies outside the hull, so it connects to the hull edges it can see`,
-          });
+              ? `Add point ${p}: ${removed.length === 1 ? 'one triangle has' : `${removed.length} triangles have`} it inside their circle, so they are removed` +
+                (cavity.length > removed.length ? ' (it is also outside the shape so far)' : '')
+              : `Add point ${p}: it is outside the shape so far, so it joins the outer edges it can see`,
+          }));
           for (const t of cavity) live.delete(triKey(t));
           for (const t of created) if (real(t)) live.set(triKey(t), t);
-          frames.push({
+          rec.step(() => ({
             edges: edgesOfTriangles([...live.values()]),
             fills: created.filter(real).map((tri) => ({ tri, role: 'added' as const })),
             focus: p,
             inserted: new Set(inserted),
-            caption: `Connect point ${p} to the cavity boundary: ${created.filter(real).length} new triangle(s)`,
-          });
+            caption: `Fill the gap by joining point ${p} to its edges: ${created.filter(real).length} new triangle${created.filter(real).length === 1 ? '' : 's'}`,
+          }));
         },
       });
       break;
@@ -300,28 +373,28 @@ export function recordFrames(doc: DocState): Frame[] {
         onMergeStart(left, right) {
           active = new Set([...left, ...right]);
           divider = (Math.max(...left.map((i) => points[i]!.x)) + Math.min(...right.map((i) => points[i]!.x))) / 2;
-          frames.push({
+          rec.step(() => ({
             edges: snapshot(), inserted: active, divider,
-            caption: `Merge: left half (${left.length} points) and right half (${right.length} points), each already triangulated`,
-          });
+            caption: `Join two halves (${left.length} and ${right.length} points), each already triangulated`,
+          }));
         },
         onAddEdge(a, b, stage) {
           live.set(k(a, b), [a, b]);
           const caption =
-            stage === 'base' ? `Base case: connect ${a}–${b} (2 or 3 points are triangulated directly)`
-            : stage === 'tangent' ? `Lower common tangent ${a}–${b}: the first edge joining the halves`
-            : `Add cross edge ${a}–${b}: the next candidate whose circle is empty`;
-          frames.push({ edges: snapshot(), inserted: stage === 'base' ? undefined : active, divider: stage === 'base' ? undefined : divider, candidate: { edge: [a, b], accepted: true }, caption });
+            stage === 'base' ? `Smallest piece: connect ${a}–${b} (groups of 2 or 3 points are joined directly)`
+            : stage === 'tangent' ? `Bottom bridge ${a}–${b}: the first edge joining the halves`
+            : `Bridge ${a}–${b}: the next edge joining the halves, with no point inside its circle`;
+          rec.step(() => ({ edges: snapshot(), inserted: stage === 'base' ? undefined : active, divider: stage === 'base' ? undefined : divider, candidate: { edge: [a, b], accepted: true }, caption }));
         },
         onDeleteEdge(a, b) {
           live.delete(k(a, b));
-          frames.push({
+          rec.step(() => ({
             edges: snapshot(), inserted: active, divider, candidate: { edge: [a, b], accepted: false },
-            caption: `Delete ${a}–${b}: it fails the in-circle test against the current cross edge, so it cannot be Delaunay after the merge`,
-          });
+            caption: `Remove ${a}–${b}: a point of the other half lies inside its circle, so it cannot stay once the halves are joined`,
+          }));
         },
         onMergeEnd(all) {
-          frames.push({ edges: snapshot(), inserted: new Set(all), caption: `Merged: ${all.length} points triangulated` });
+          rec.step(() => ({ edges: snapshot(), inserted: new Set(all), caption: `Joined: ${all.length} points triangulated` }));
         },
       });
       break;
@@ -333,38 +406,38 @@ export function recordFrames(doc: DocState): Frame[] {
         observer: {
           onSweepStep(p, created) {
             for (const t of created) live.set(triKey(t), t);
-            frames.push({
+            rec.step(() => ({
               edges: edgesOfTriangles([...live.values()]),
               fills: created.map((tri) => ({ tri, role: 'added' as const })),
               focus: p,
-              caption: `Sweep left to right: point ${p} joins every hull edge it can see (${created.length} triangle${created.length === 1 ? '' : 's'})`,
-            });
+              caption: `Sweep left to right: point ${p} joins every outer edge it can see (${created.length} triangle${created.length === 1 ? '' : 's'})`,
+            }));
           },
           onStart() {
-            frames.push({ edges: edgesOfTriangles([...live.values()]), caption: 'Sweep done: a valid triangulation, but full of thin triangles. Now flip illegal edges.' });
+            rec.step(() => ({ edges: edgesOfTriangles([...live.values()]), caption: 'Sweep done: a valid triangulation, but full of thin triangles. Now flip edges to improve them.' }), true);
           },
           onFlip([a, b], [c, d], before, after) {
             flips++;
-            frames.push({
+            rec.step(() => ({
               edges: edgesOfTriangles([...live.values()]),
               fills: before.map((tri) => ({ tri, role: 'removed' as const })),
               candidate: { edge: [a, b], accepted: false },
               circle: before[0],
               focus: d,
-              caption: `Edge ${a}–${b} is illegal: point ${d} lies inside the circumcircle of ${a}, ${b}, ${c}`,
-            });
+              caption: `Edge ${a}–${b} should flip: point ${d} is inside the circle through ${a}, ${b} and ${c}`,
+            }));
             for (const t of before) live.delete(triKey(t));
             for (const t of after) live.set(triKey(t), t);
-            frames.push({
+            rec.step(() => ({
               edges: edgesOfTriangles([...live.values()]),
               fills: after.map((tri) => ({ tri, role: 'added' as const })),
               candidate: { edge: [c, d], accepted: true },
               caption: `Flip ${a}–${b} to ${c}–${d} (flip ${flips})`,
-            });
+            }));
           },
         },
       });
-      frames.push({ edges: edgesOfTriangles([...live.values()]), caption: `No illegal edges remain after ${flips} flips: the triangulation is Delaunay` });
+      rec.step(() => ({ edges: edgesOfTriangles([...live.values()]), caption: `Done after ${flips} flip${flips === 1 ? '' : 's'}: no edge needs flipping, so this is the Delaunay triangulation` }), true);
       break;
     }
     case 'greedy':
@@ -375,14 +448,14 @@ export function recordFrames(doc: DocState): Frame[] {
         constraints: fixed,
         observer: {
           onCandidate(i, j, ok) {
-            frames.push({
+            rec.step(() => ({
               edges: accepted,
               edgeCount: accepted.length,
               candidate: { edge: [i, j], accepted: ok },
               caption: ok
                 ? `Edge ${i}–${j} (length ${euclidean(points[i]!, points[j]!).toFixed(1)}) crosses nothing: keep it`
                 : `Edge ${i}–${j} (length ${euclidean(points[i]!, points[j]!).toFixed(1)}) crosses a kept edge: reject`,
-            });
+            }));
             if (ok) accepted.push([i, j]);
           },
         },
@@ -390,11 +463,11 @@ export function recordFrames(doc: DocState): Frame[] {
       // Constraints are accepted before any candidate: prepend them to the shared array.
       accepted.unshift(...result.constrainedEdges);
       const offset = result.constrainedEdges.length;
-      for (let k = 0; k < frames.length; k++) {
-        const f = frames[k]!;
-        frames[k] = { ...f, edgeCount: (f.edgeCount ?? 0) + offset };
+      for (let k = 0; k < rec.frames.length; k++) {
+        const f = rec.frames[k]!;
+        rec.frames[k] = { ...f, edgeCount: (f.edgeCount ?? 0) + offset };
       }
-      frames.push({ edges: accepted, caption: `Done: ${result.edges.length} edges, ${result.triangles.length} triangles` });
+      rec.step(() => ({ edges: accepted, caption: `Done: ${result.edges.length} edges, ${result.triangles.length} triangles` }), true);
       break;
     }
     case 'ear-clipping': {
@@ -403,12 +476,12 @@ export function recordFrames(doc: DocState): Frame[] {
       earClipping(points, {
         onClip(ear) {
           ears.push(ear);
-          frames.push({
+          rec.step(() => ({
             edges: [...ring, ...edgesOfTriangles(ears)],
             fills: [{ tri: ear, role: 'ear' }],
             focus: ear[1],
-            caption: `Clip ear at vertex ${ear[1]} (triangle ${ear.join('–')})`,
-          });
+            caption: `Cut off the corner at point ${ear[1]} (triangle ${ear.join('–')})`,
+          }));
         },
       });
       break;
@@ -416,45 +489,62 @@ export function recordFrames(doc: DocState): Frame[] {
     case 'cdt': {
       const base = delaunayDivideAndConquer(points);
       const live = new Map<string, Triangle>(base.triangles.map((t) => [triKey(t), t]));
-      frames.push({ edges: base.edges, caption: 'Start from the unconstrained Delaunay triangulation' });
+      rec.step(() => ({ edges: base.edges, caption: 'Start from the ordinary Delaunay triangulation, ignoring the constraints' }), true);
       const result = constrainedDelaunay(points, constraints, { insideOnly: doc.insideOnly }, {
         onInsertConstraint(edge, removed, added) {
           if (!removed.length) {
-            frames.push({ edges: edgesOfTriangles([...live.values()]), candidate: { edge, accepted: true }, caption: `Constraint ${edge[0]}–${edge[1]} is already an edge` });
+            rec.step(() => ({ edges: edgesOfTriangles([...live.values()]), candidate: { edge, accepted: true }, caption: `Constraint ${edge[0]}–${edge[1]} is already an edge: nothing to do` }));
             return;
           }
-          frames.push({
+          rec.step(() => ({
             edges: edgesOfTriangles([...live.values()]),
             fills: removed.map((tri) => ({ tri, role: 'removed' as const })),
             candidate: { edge, accepted: true },
-            caption: `Constraint ${edge[0]}–${edge[1]} crosses ${removed.length} triangle(s): remove them`,
-          });
+            caption: `Constraint ${edge[0]}–${edge[1]} cuts through ${removed.length === 1 ? 'one triangle' : `${removed.length} triangles`}: remove ${removed.length === 1 ? 'it' : 'them'}`,
+          }));
           for (const t of removed) live.delete(triKey(t));
           for (const t of added) live.set(triKey(t), t);
-          frames.push({
+          rec.step(() => ({
             edges: edgesOfTriangles([...live.values()]),
             fills: added.map((tri) => ({ tri, role: 'added' as const })),
             candidate: { edge, accepted: true },
-            caption: `Retriangulate each side of ${edge[0]}–${edge[1]} (Anglada's algorithm)`,
-          });
+            caption: `Refill each side of ${edge[0]}–${edge[1]} with new triangles`,
+          }));
         },
       });
       if (doc.insideOnly) {
         const kept = new Set(result.triangles.map(triKey));
         const outside = [...live.values()].filter((t) => !kept.has(triKey(t)));
-        frames.push({
+        rec.step(() => ({
           edges: edgesOfTriangles([...live.values()]),
           fills: outside.map((tri) => ({ tri, role: 'removed' as const })),
           caption: result.triangles.length
             ? `Remove the ${outside.length} triangle(s) outside the constraint loops`
-            : 'Every triangle is outside: no constraint loop is closed, so nothing remains. Close a loop or untick “Only inside constraint loops”.',
-        });
-        frames.push({ edges: result.edges, caption: result.triangles.length ? `Result: ${result.triangles.length} triangle(s) inside the loops` : 'Result: empty (no closed loop)' });
+            : 'Every triangle is outside: no constraint loop is closed, so nothing remains. Close a loop, or untick “Only inside constraint loops”.',
+        }), true);
+        rec.step(() => ({ edges: result.edges, caption: result.triangles.length ? `Result: ${result.triangles.length} triangle(s) inside the loops` : 'Result: empty (no closed loop)' }), true);
       }
+      break;
+    }
+    case 'delaunay-1998':
+    case 'greedy-1998':
+    case 'cdt-1998':
+    case 'greedy-constrained-1998': {
+      const res = triangulate1998(points, constraints, LEGACY[doc.method], 0, (st) => {
+        rec.step(() => ({
+          edges: st.edges(),
+          fills: st.triangle ? [{ tri: st.triangle, role: 'added' as const }] : undefined,
+          candidate: st.candidate,
+          removedEdges: st.removed?.(),
+          caption: st.candidate && !st.triangle && st.caption.startsWith('This edge')
+            ? `Edge ${st.candidate.edge[0]}–${st.candidate.edge[1]}: ${st.caption.charAt(0).toLowerCase()}${st.caption.slice(1)}`
+            : st.triangle ? `Points ${st.triangle.join(', ')}: ${st.caption.charAt(0).toLowerCase()}${st.caption.slice(1)}` : st.caption,
+        }));
+      });
+      rec.step(() => ({ edges: res.edges, caption: `Done: ${res.edges.length} edges, as the 1998 program left them` }), true);
       break;
     }
     default:
       break;
   }
-  return frames;
 }

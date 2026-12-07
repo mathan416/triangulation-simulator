@@ -252,6 +252,15 @@ export function draw(
   ctx.lineWidth = 3;
   strokeEdges(ctx, S, doc.constraints);
 
+  // Edges being removed at this step (animation)
+  if (frame?.removedEdges?.length) {
+    ctx.strokeStyle = COLORS.candidateBad;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([5, 4]);
+    strokeEdges(ctx, S, frame.removedEdges);
+    ctx.setLineDash([]);
+  }
+
   // Candidate edge (animation)
   if (frame?.candidate) {
     ctx.strokeStyle = frame.candidate.accepted ? COLORS.candidateOk : COLORS.candidateBad;

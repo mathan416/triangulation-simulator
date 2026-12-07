@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { compute, recordFrames } from '../src/ui/compute.ts';
+import { animationSupport, compute, MAX_FRAMES, recordAnimation, recordFrames } from '../src/ui/compute.ts';
 import { parseDocument, toJson } from '../src/ui/io.ts';
 import { addConstraint, addPoint, deletePoint, emptyDoc, generate, History, METHODS, type DocState } from '../src/ui/model.ts';
 
@@ -16,7 +16,7 @@ test('every method computes without error on a polygon document', () => {
 });
 
 test('animations end in the same state as the computed result', () => {
-  for (const id of ['delaunay-bw', 'delaunay-dc', 'delaunay-flip', 'greedy', 'greedy-constrained', 'cdt', 'ear-clipping'] as const) {
+  for (const id of ['delaunay-bw', 'delaunay-dc', 'delaunay-flip', 'greedy', 'greedy-constrained', 'cdt', 'ear-clipping', 'delaunay-1998', 'greedy-1998', 'cdt-1998', 'greedy-constrained-1998'] as const) {
     const doc = sample(id);
     const frames = recordFrames(doc);
     assert.ok(frames.length > 2, id);
@@ -25,7 +25,7 @@ test('animations end in the same state as the computed result', () => {
     const expected = compute(doc).edges.map(([a, b]) => `${a},${b}`);
     // Ear clipping frames also draw the polygon ring; every result edge must be present.
     for (const e of expected) assert.ok(edges.includes(e), `${id}: final frame lacks edge ${e}`);
-    if (id !== 'ear-clipping') assert.equal(new Set(edges).size, expected.length, id);
+    if (id !== 'ear-clipping' && !id.endsWith('-1998')) assert.equal(new Set(edges).size, expected.length, id);
   }
 });
 
@@ -34,7 +34,7 @@ test('errors are reported, not thrown (crossing constraints, non-simple polygon)
   for (const p of [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 0 }, { x: 0, y: 10 }]) doc = addPoint(doc, p);
   doc = addConstraint(addConstraint(doc, 0, 1), 2, 3);
   assert.match(compute(doc).error ?? '', /cross/);
-  assert.match(compute({ ...doc, method: 'ear-clipping' }).error ?? '', /not simple/);
+  assert.match(compute({ ...doc, method: 'ear-clipping' }).error ?? '', /sides cross/);
 });
 
 test('deleting a point renumbers constraints', () => {
@@ -108,5 +108,47 @@ test('every shading mode produces a legend and no errors', async () => {
     if (id === 'none') assert.equal(s.legend, null);
     else assert.ok(s.legend?.title, id);
     if (s.triangleFill) assert.equal(s.triangleFill.length, result.triangles.length, id);
+  }
+});
+
+test('animation is available for every method, whatever the size', () => {
+  for (const { id } of METHODS) {
+    const doc: DocState = { ...emptyDoc(id), ...generate('uniform', 50, 2) };
+    if (id === 'none') assert.match(animationSupport(doc) ?? '', /Choose a triangulation method/);
+    else assert.equal(animationSupport(doc), null, id);
+  }
+  assert.match(animationSupport({ ...emptyDoc('delaunay-dc'), ...generate('uniform', 2, 1) }) ?? '', /at least 3/);
+});
+
+test('large inputs are animated in at most MAX_FRAMES frames, ending at the result', () => {
+  const cases: [DocState['method'], DocState][] = [
+    ['delaunay-dc', { ...emptyDoc('delaunay-dc'), ...generate('uniform', 2000, 5) }],
+    ['delaunay-bw', { ...emptyDoc('delaunay-bw'), ...generate('uniform', 2000, 6) }],
+    ['delaunay-flip', { ...emptyDoc('delaunay-flip'), ...generate('uniform', 2000, 7) }],
+    ['cdt', { ...emptyDoc('cdt'), ...generate('polygon', 800, 8), insideOnly: true }],
+    ['ear-clipping', { ...emptyDoc('ear-clipping'), ...generate('polygon', 1500, 9) }],
+    ['greedy', { ...emptyDoc('greedy'), ...generate('uniform', 400, 10) }],
+    ['cdt-1998', { ...emptyDoc('cdt-1998'), ...generate('polygon', 120, 11) }],
+    ['greedy-1998', { ...emptyDoc('greedy-1998'), ...generate('uniform', 120, 12) }],
+  ];
+  for (const [id, doc] of cases) {
+    const rec = recordAnimation(doc);
+    assert.ok(rec.frames.length >= 2 && rec.frames.length <= MAX_FRAMES + 2, `${id}: ${rec.frames.length} frames`);
+    if (rec.steps > MAX_FRAMES) assert.ok(rec.stride > 1 && rec.steps > rec.frames.length, `${id}: expected thinning for ${rec.steps} steps`);
+    else assert.equal(rec.stride, 1, `${id}: ${rec.steps} steps fit without thinning`);
+    // The final frame shows the finished triangulation.
+    const last = rec.frames.at(-1)!;
+    const got = new Set(last.edges.slice(0, last.edgeCount ?? last.edges.length).map(([a, b]) => (a < b ? `${a},${b}` : `${b},${a}`)));
+    for (const [a, b] of compute(doc).edges) assert.ok(got.has(`${a},${b}`), `${id}: final frame lacks ${a}-${b}`);
+  }
+});
+
+test('generated polygons are always simple, at any size', async () => {
+  const { earClipping } = await import('../src/triangulation/ear-clipping.ts');
+  for (const n of [3, 10, 150, 151, 500, 1500, 3000]) {
+    for (const seed of [1, 2, 3]) {
+      const { points } = generate('polygon', n, seed);
+      assert.doesNotThrow(() => earClipping(points), `${n} vertices, seed ${seed}`);
+    }
   }
 });

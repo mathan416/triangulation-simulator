@@ -95,7 +95,7 @@ export function computeShading(ctx: ShadingContext): Shading {
     case 'stretch-from': {
       const s = ctx.source;
       if (s === null || !P[s]) {
-        return { ...NO_SHADING, legend: { title: 'Stretch from a point', note: 'Pick a start point with the Shortest path tool.' } };
+        return { ...NO_SHADING, legend: { title: 'Spanning ratio from a point', note: 'Choose a start point with the Shortest path tool.' } };
       }
       const tree = dijkstra(result.graph, s);
       const ref = result.reference.distancesFrom(s);
@@ -115,16 +115,16 @@ export function computeShading(ctx: ShadingContext): Shading {
           title: `Spanning ratio from point ${s}${against(ctx)}${ctx.use3D ? ', 3D distances' : ''}`,
           ramp: { colors: BLUE, from: '1.00', to: hi.toFixed(2) },
           swatches: unreachable ? [{ color: NOT_CONNECTED, label: 'not connected' }] : undefined,
-          note: 'triangle colour = mean of its corners',
+          note: 'each triangle shows the average of its corners',
         },
       };
     }
 
     case 'vertex-stretch': {
       if (P.length > VERTEX_STRETCH_LIMIT) {
-        return { ...NO_SHADING, legend: { title: 'Worst stretch per point', note: `Limited to ${VERTEX_STRETCH_LIMIT} points (one shortest-path search per point).` } };
+        return { ...NO_SHADING, legend: { title: 'Worst spanning ratio per point', note: `Available up to ${VERTEX_STRETCH_LIMIT} points (it searches every path from every point).` } };
       }
-      if (!result.edges.length) return { ...NO_SHADING, legend: { title: 'Worst stretch per point', note: 'No edges.' } };
+      if (!result.edges.length) return { ...NO_SHADING, legend: { title: 'Worst spanning ratio per point', note: 'No edges.' } };
       const per = vertexDilation(result.graph, result.reference);
       const values = [...per].filter((v) => v > 0);
       const finite = values.filter((v) => Number.isFinite(v));
@@ -143,7 +143,7 @@ export function computeShading(ctx: ShadingContext): Shading {
           title: `Worst spanning ratio from each point${against(ctx)}${ctx.use3D ? ', 3D' : ''}`,
           ramp: { colors: BLUE, from: '1.00', to: hi.toFixed(2) },
           swatches: finite.length < values.length ? [{ color: NOT_CONNECTED, label: 'not connected to every point' }] : undefined,
-          note: 'each point’s Voronoi cell',
+          note: 'each point colours the area closest to it',
         },
       };
     }
