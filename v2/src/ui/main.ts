@@ -39,7 +39,7 @@ let showWorst = false;
 
 const ov: Overlay = {
   hoverPoint: null, hoverTriangle: null, showCircumcircle: true, showLabels: false,
-  chainFrom: null, cursor: null, pathSource: null, path: [], worstPair: null, frame: null, voronoi: null,
+  chainFrom: null, cursor: null, pathSource: null, path: [], worstPair: null, worstPath: [], worstLabel: null, frame: null, voronoi: null,
   pathPreview: false, pathLabel: null, unreachable: null,
 };
 /** Point under the cursor while choosing a path's end (live preview). */
@@ -171,6 +171,16 @@ function refreshUi(): void {
     dOut.innerHTML = result.edges.length ? `<dt>Dilation</dt><dd>press “Compute dilation”</dd>` : '';
   }
   ov.worstPair = showWorst && dil?.worstPair ? dil.worstPair : null;
+  ov.worstPath = [];
+  ov.worstLabel = null;
+  if (ov.worstPair) {
+    const [a, b] = ov.worstPair;
+    const r = pathFromTree(result.graph, dijkstra(result.graph, a), b);
+    ov.worstPath = r.path;
+    ov.worstLabel = r.graphDistance < Infinity
+      ? [`worst pair ${a} – ${b}`, `along edges ${r.graphDistance.toFixed(1)}`, `straight ${r.straightDistance.toFixed(1)}`, `dilation ${r.dilation.toFixed(3)}`]
+      : [`worst pair ${a} – ${b}`, 'not connected (dilation ∞)'];
+  }
   $('worstBtn').textContent = showWorst ? 'Hide worst pair' : 'Show worst pair';
 
   const msg = animationSupport(doc);

@@ -66,6 +66,9 @@ export interface Overlay {
   /** End point that cannot be reached from pathSource (drawn as a red dashed segment). */
   unreachable: number | null;
   worstPair: readonly [number, number] | null;
+  /** Shortest path along edges between the worst pair, and its label lines. */
+  worstPath: number[];
+  worstLabel: string[] | null;
   frame: Frame | null;
   voronoi: readonly VoronoiEdge[] | null;
 }
@@ -199,12 +202,24 @@ export function draw(
     }
   }
 
-  // Worst dilation pair
-  if (ov.worstPair && !frame) {
+  // Worst dilation pair: its detour along edges (solid) vs the straight line (dashed)
+  if (ov.worstPair && !frame && points[ov.worstPair[0]] && points[ov.worstPair[1]]) {
     const [a, b] = ov.worstPair;
+    if (ov.worstPath.length > 1) {
+      ctx.strokeStyle = COLORS.worst;
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ov.worstPath.forEach((v, k) => {
+        const s = S(v);
+        if (k) ctx.lineTo(s.x, s.y);
+        else ctx.moveTo(s.x, s.y);
+      });
+      ctx.stroke();
+    }
     ctx.strokeStyle = COLORS.worst;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
     strokeEdges(ctx, S, [[a, b]]);
     ctx.setLineDash([]);
   }
@@ -276,8 +291,15 @@ export function draw(
   ring(ov.pathSource, COLORS.path, 8);
   if (ov.path.length) ring(ov.path.at(-1), COLORS.path, 8);
   ring(ov.chainFrom, COLORS.constraint, 8);
+  if (ov.worstPair && !frame) {
+    ring(ov.worstPair[0], COLORS.worst, 8);
+    ring(ov.worstPair[1], COLORS.worst, 8);
+  }
   ring(ov.hoverPoint, COLORS.hover);
 
+  if (ov.worstPair && ov.worstLabel && !frame && points[ov.worstPair[1]]) {
+    drawLabel(ctx, cam, S(ov.worstPair[1]), ov.worstLabel, false, COLORS.worst);
+  }
   if (ov.pathLabel && !frame && points[ov.pathLabel.at]) drawLabel(ctx, cam, S(ov.pathLabel.at), ov.pathLabel.lines, ov.pathLabel.bad);
 
   if (ov.showLabels && points.length <= 400) {
@@ -290,7 +312,7 @@ export function draw(
   }
 }
 
-function drawLabel(ctx: CanvasRenderingContext2D, cam: Camera, at: { x: number; y: number }, lines: string[], bad: boolean): void {
+function drawLabel(ctx: CanvasRenderingContext2D, cam: Camera, at: { x: number; y: number }, lines: string[], bad: boolean, color: string = COLORS.path): void {
   ctx.font = '12px system-ui, -apple-system, sans-serif';
   const pad = 7, lh = 16;
   const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 2 * pad;
@@ -300,7 +322,7 @@ function drawLabel(ctx: CanvasRenderingContext2D, cam: Camera, at: { x: number; 
   if (x + w > cam.width - 8) x = at.x - w - 14;
   if (y < 8) y = at.y + 14;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-  ctx.strokeStyle = bad ? COLORS.candidateBad : COLORS.path;
+  ctx.strokeStyle = bad ? COLORS.candidateBad : color;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, 6);
