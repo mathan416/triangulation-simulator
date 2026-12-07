@@ -1,9 +1,9 @@
 # Version 1 (1998): Triangulation Simulator 1.0
 
-Everything from the original honours project: the thesis, the program, its source and manuals, and
-the 2026 work that recovered and checked them.
+The program from the original honours project, with its source and manuals, and the 2026 work that
+recovered and checked them. The thesis itself is in its own folder, [`thesis/`](../thesis/README.md).
 
-**[A Comparison of the Spanning Ratio of Delaunay and Greedy Triangulations](docs/thesis.md)**
+**[A Comparison of the Spanning Ratio of Delaunay and Greedy Triangulations](../thesis/README.md)**
 Iain Bennett, Carleton University School of Computer Science, 95.495 Honours Project,
 13 April 1998. Academic advisor: Prosenjit K. Bose.
 
@@ -13,7 +13,7 @@ Iain Bennett, Carleton University School of Computer Science, 95.495 Honours Pro
 
 | Path | What | Origin |
 |---|---|---|
-| [`docs/thesis.md`](docs/thesis.md) | **The thesis, in full**: abstract, algorithms, testing, both results tables, the five figures, conclusion, references and Appendix C | Transcribed from the printed copy |
+| [`../thesis/`](../thesis/README.md) | **The thesis, in full** (now in its own top-level folder): abstract, algorithms, testing, both results tables, the five figures, conclusion, references and Appendix C | Transcribed from the printed copy |
 | [`docs/software-documentation.md`](docs/software-documentation.md) | The user manual, with its 12 screenshots | Project diskette (Word 95) |
 | [`docs/programming-documentation.md`](docs/programming-documentation.md) | The programmer's guide: every class, member and algorithm | Project diskette (Word 95) |
 | [`source/`](source/) | The original Visual C++ 4.0 / MFC source, dated up to 31 March 1998 | Project diskette |

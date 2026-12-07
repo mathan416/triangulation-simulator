@@ -5,7 +5,7 @@ Carleton University, School of Computer Science — Honours Project 95.495.
 Iain J.R. Bennett; academic advisor Prosenjit K. Bose.
 
 The thesis this program was written for, *A Comparison of the Spanning Ratio of Delaunay and Greedy
-Triangulations*, is transcribed in `../docs/thesis.md`. Its Appendix C lists the original source files
+Triangulations*, is transcribed in `../../thesis/README.md`. Its Appendix C lists the original source files
 (`TriangDoc.cpp`, `TriangView.cpp`, `TriangDlg.cpp`, `DistanceDlg.cpp`, `SpanningDlg.cpp`, …); this
 executable predates the final build and has no spanning-ratio dialog. The original source has since
 been recovered (`../source/`); `notes/E_original_comparison.md` compares it with this decompilation. The thesis itself already
@@ -59,7 +59,7 @@ Ordered by impact. IDs refer to the notes files (A = data model, B/C = document,
    unsorted, so you get *a* triangulation but not the greedy one. (This executable is dated
    4 March 1998; the thesis, dated 13 April 1998, says the bubble sort was replaced by quicksort
    before its results were produced, so the published Greedy results are not affected. See
-   `../docs/thesis.md`.)
+   `../../thesis/README.md`.)
 2. **Delaunay empty-circle test is inexact (A1/B1/B2/B3).** The centre is computed in 32-bit ints
    (overflows once points are ~1,500 units apart, i.e. within the 800×900 canvas), truncated by
    integer division, and tested with strict `<`. Result: crossing edges in ~8% of random 12-point

@@ -146,7 +146,7 @@ could be fixed by repeating the constrained triangulation algorithm for any edge
 added during the triangulation involving a constrained edge. This problem does not affect the Greedy
 triangulation.
 
-![Figure 2.1: Good and bad constrained Delaunay triangulations](images/thesis/fig-2-1.jpg)
+![Figure 2.1: Good and bad constrained Delaunay triangulations](images/fig-2-1.jpg)
 
 *FIGURE 2.1: Good and bad constrained Delaunay triangulations*
 
@@ -222,7 +222,7 @@ segment by the value returned by the area method as illustrated in Fig. 2.2. If 
 node is on a line segment. A positive value means the node is left of an edge. A negative value means
 the node is to the right of an edge [O'Rourke, 1994].
 
-![Figure 2.2: Signed-area approach for finding the placement of a node](images/thesis/fig-2-2.jpg)
+![Figure 2.2: Signed-area approach for finding the placement of a node](images/fig-2-2.jpg)
 
 *FIGURE 2.2: Signed-area approach for finding the placement of a node*
 
@@ -233,7 +233,7 @@ end node of one segment lies on the other line segment. Fig. 2.3 also shows an i
 of the line segments ***ab*** and ***cd*** [O'Rourke, 1994]. An algorithm for checking if two line
 segments cross checks the properties of proper and improper intersection.
 
-![Figure 2.3: Proper and improper intersection](images/thesis/fig-2-3.jpg)
+![Figure 2.3: Proper and improper intersection](images/fig-2-3.jpg)
 
 *FIGURE 2.3: Proper and improper intersection*
 
@@ -426,7 +426,7 @@ the spanning ratio and number of nodes pair for the Greedy triangulation and Del
 respectively. In most cases the spanning ratio of the Greedy triangulations was the same or larger
 than that of the Delaunay triangulations.
 
-![Figure 3.1: Spanning Ratio by Number of Nodes](images/thesis/fig-3-1.jpg)
+![Figure 3.1: Spanning Ratio by Number of Nodes](images/fig-3-1.jpg)
 
 *FIGURE 3.1: Scatter graph of data collected from Table 3.1.
 This graph illustrates the increase in the spanning ratio as the number of nodes increase*
@@ -446,7 +446,7 @@ and blue bars represent the number of nodes and constrained edges in the triangu
 magenta and blue nodes represent the spanning ratios of the Greedy and Delaunay triangulations for
 each item from Table 3.2.
 
-![Figure 3.2: Spanning Ratio, Number of Nodes and Constrained Edges](images/thesis/fig-3-2.jpg)
+![Figure 3.2: Spanning Ratio, Number of Nodes and Constrained Edges](images/fig-3-2.jpg)
 
 *FIGURE 3.2: Scatter and bar graph of data collected from Table 3.2.
 This graph illustrates the increase in the spanning ratio as the number of nodes
@@ -592,14 +592,14 @@ With this project comes three disks:
   and Verma, *Almost all Delaunay triangulations have stretch factor greater than π/2*, 2011); the best
   known upper bound is just under 1.998 (Xia, 2013).
 - **The guides.** The software documentation (`soft.doc`) and programming documentation (`prog.doc`)
-  listed under Disk 2 are in [`software-documentation.md`](software-documentation.md) and
-  [`programming-documentation.md`](programming-documentation.md).
-- **The software.** The recovered `Triang.exe` (`../Triang.exe`) is dated 4 March 1998, an earlier build
+  listed under Disk 2 are in [`software-documentation.md`](../v1/docs/software-documentation.md) and
+  [`programming-documentation.md`](../v1/docs/programming-documentation.md).
+- **The software.** The recovered [`Triang.exe`](../v1/) (in `v1/`) is dated 4 March 1998, an earlier build
   than the one used for the results. The final source (dated up to 31 March 1998) and both manuals were
   later found on a diskette labelled Disk 2, which held the documentation and source together; they
-  are in `../source/` and `./`.
+  are in [`v1/source/`](../v1/source/) and [`v1/docs/`](../v1/docs/).
 - **The results, rechecked.** The final source's algorithms were ported faithfully, bugs included, and
-  run on random point sets like the thesis's (`../port/`):
+  run on random point sets like the thesis's ([`v1/port/`](../v1/port/)):
   - The unconstrained results agree with a correct computation: Delaunay about 1.36–1.38 and Greedy
     about 1.50–1.53 at 100–200 points.
   - The 1998 Delaunay occasionally misses an edge (the "crossed or missing" edges of section 2.1.1: its
