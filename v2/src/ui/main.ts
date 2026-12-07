@@ -1,4 +1,4 @@
-import { shortestPath, type DilationReport } from '../analysis/paths.ts';
+import { dijkstra, pathFromTree, type DilationReport, type ShortestPathTree } from '../analysis/paths.ts';
 import { edgesConflict } from '../geometry/segments.ts';
 import { voronoiEdges } from '../analysis/voronoi.ts';
 import { delaunayDivideAndConquer } from '../triangulation/delaunay-divide-conquer.ts';
@@ -21,7 +21,7 @@ const cam = new Camera();
 const TOOL_HINTS: Record<Tool, string> = {
   point: 'Click to add a point · drag to move · right-click or Shift-click to delete.',
   constraint: 'Click points (or empty space) to draw constrained edges. Click the first point to close a loop; right-click to finish, or right-click an edge to delete it.',
-  path: 'Click a start point, then an end point. Shows the shortest path along edges and its dilation.',
+  path: 'Click a start point, then move over the others to see the shortest path along edges; click to pin it. Clicks snap to the nearest point.',
 };
 const AUTO_DILATION_LIMIT = 300;
 const STORAGE_KEY = 'triangulation-simulator-v2';
@@ -40,7 +40,15 @@ let showWorst = false;
 const ov: Overlay = {
   hoverPoint: null, hoverTriangle: null, showCircumcircle: true, showLabels: false,
   chainFrom: null, cursor: null, pathSource: null, path: [], worstPair: null, frame: null, voronoi: null,
+  pathPreview: false, pathLabel: null, unreachable: null,
 };
+/** Point under the cursor while choosing a path's end (live preview). */
+let pathHover: number | null = null;
+/** Dijkstra tree from the current path source; reused while previewing. */
+let sourceTree: ShortestPathTree | null = null;
+const PATH_SNAP = 40;
+/** Methods whose result always contains the constrained edges. */
+const CONSTRAINT_AWARE = new Set<Method>(['cdt', 'greedy-constrained']);
 let showVoronoi = false;
 let chainStart: number | null = null;
 let pathTarget: number | null = null;
@@ -63,6 +71,7 @@ function commit(next: DocState, opts: { coalesce?: boolean; record?: boolean } =
 function recompute(): void {
   result = compute(doc);
   ov.hoverTriangle = null;
+  sourceTree = null;
   refreshVoronoi();
   dil = doc.points.length <= AUTO_DILATION_LIMIT && result.edges.length ? dilation(result) : null;
   refreshPath();
@@ -83,22 +92,37 @@ function refreshVoronoi(): void {
 
 function refreshPath(): void {
   ov.path = [];
-  const s = ov.pathSource, t = pathTarget;
+  ov.pathPreview = false;
+  ov.pathLabel = null;
+  ov.unreachable = null;
+  const s = ov.pathSource;
   const out = $('pathOut');
   if (s === null || !doc.points[s]) {
     ov.pathSource = null;
+    sourceTree = null;
     out.innerHTML = '';
     return;
   }
-  if (t === null || !doc.points[t]) {
-    out.innerHTML = tool === 'path' ? `<dt>From</dt><dd>point ${s}</dd><dt>To</dt><dd>click a point…</dd>` : '';
+  if (!sourceTree || sourceTree.source !== s) sourceTree = dijkstra(result.graph, s);
+  const t = pathTarget ?? (tool === 'path' ? pathHover : null);
+  if (t === null || t === s || !doc.points[t]) {
+    out.innerHTML = tool === 'path' ? `<dt>From</dt><dd>point ${s}</dd><dt>To</dt><dd>hover / click a point…</dd>` : '';
     return;
   }
-  const r = shortestPath(result.graph, s, t);
-  ov.path = r.path;
+  const r = pathFromTree(result.graph, sourceTree, t);
   const reachable = r.graphDistance < Infinity;
+  ov.path = r.path;
+  ov.pathPreview = pathTarget === null;
+  ov.unreachable = reachable ? null : t;
+  ov.pathLabel = {
+    at: t,
+    bad: !reachable,
+    lines: reachable
+      ? [`${s} → ${t}: ${r.path.length - 1} edge${r.path.length === 2 ? '' : 's'}`, `along edges ${r.graphDistance.toFixed(1)}`, `straight ${r.straightDistance.toFixed(1)}`, `dilation ${r.dilation.toFixed(3)}`]
+      : [`${s} → ${t}: not connected`, result.edges.length ? 'no path along edges' : 'no edges – choose a triangulation'],
+  };
   out.innerHTML =
-    `<dt>Path</dt><dd>${s} → ${t}</dd>` +
+    `<dt>Path</dt><dd>${s} → ${t}${ov.pathPreview ? ' (preview)' : ''}</dd>` +
     `<dt>Straight line</dt><dd>${r.straightDistance.toFixed(2)}</dd>` +
     `<dt>Using edges</dt><dd class="${reachable ? '' : 'bad'}">${reachable ? r.graphDistance.toFixed(2) : 'not connected'}</dd>` +
     `<dt>Dilation</dt><dd class="${reachable ? '' : 'bad'}">${reachable ? r.dilation.toFixed(4) : '∞'}</dd>`;
@@ -108,7 +132,12 @@ function refreshUi(): void {
   document.querySelectorAll<HTMLButtonElement>('#tools button').forEach((b) => b.classList.toggle('active', b.dataset['tool'] === tool));
   $('toolHint').textContent = TOOL_HINTS[tool];
   $<HTMLSelectElement>('method').value = doc.method;
-  $('methodHint').textContent = METHODS.find((m) => m.id === doc.method)!.hint;
+  const hint = $('methodHint');
+  const ignoresConstraints = doc.constraints.length > 0 && !CONSTRAINT_AWARE.has(doc.method) && doc.method !== 'none';
+  hint.textContent = ignoresConstraints
+    ? `⚠ This method ignores the ${doc.constraints.length} green constraint${doc.constraints.length === 1 ? ', so edges may cross it' : 's, so edges may cross them'}. Choose Constrained Delaunay or Constrained Greedy.`
+    : METHODS.find((m) => m.id === doc.method)!.hint;
+  hint.classList.toggle('warn', ignoresConstraints);
   $('insideOnlyRow').hidden = doc.method !== 'cdt';
   $<HTMLInputElement>('insideOnly').checked = doc.insideOnly;
   $<HTMLButtonElement>('undo').disabled = !history.canUndo;
@@ -328,13 +357,18 @@ canvas.addEventListener('pointerdown', (e) => {
       return;
     }
     next = addConstraint(next, from, target);
+    const switched = !CONSTRAINT_AWARE.has(next.method);
+    if (switched) next = { ...next, method: 'cdt' };
     if (target === chainStart) endChain();
     else ov.chainFrom = target;
     commit(next);
+    if (switched) flash('Switched to Constrained Delaunay so the triangulation respects your constraints.');
     return;
   }
 
-  if (tool === 'path' && hit !== null) {
+  const snapped = tool === 'path' ? pointAt(sx, sy, PATH_SNAP) : null;
+  if (tool === 'path' && snapped !== null) {
+    const hit = snapped;
     if (ov.pathSource === null || pathTarget !== null) {
       ov.pathSource = hit;
       pathTarget = null;
@@ -357,9 +391,13 @@ canvas.addEventListener('pointermove', (e) => {
     commit(movePoint(doc, drag.index, worldAt(sx, sy)), { coalesce: drag.moved });
     drag.moved = true;
   }
-  ov.hoverPoint = drag ? null : pointAt(sx, sy);
-  const t = triangleAt(doc.points, result.triangles, ov.cursor);
+  ov.hoverPoint = drag ? null : pointAt(sx, sy, tool === 'path' ? PATH_SNAP : 9);
+  const t = tool === 'path' ? -1 : triangleAt(doc.points, result.triangles, ov.cursor);
   ov.hoverTriangle = t >= 0 ? (result.triangles[t] as Triangle) : null;
+  if (tool === 'path' && ov.pathSource !== null && pathTarget === null && ov.hoverPoint !== pathHover) {
+    pathHover = ov.hoverPoint;
+    refreshPath();
+  }
   redraw();
 });
 
@@ -368,6 +406,10 @@ canvas.addEventListener('pointerup', () => {
 });
 
 canvas.addEventListener('pointerleave', () => {
+  if (pathHover !== null) {
+    pathHover = null;
+    refreshPath();
+  }
   ov.hoverPoint = null;
   ov.hoverTriangle = null;
   ov.cursor = null;

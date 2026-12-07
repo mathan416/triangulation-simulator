@@ -59,6 +59,12 @@ export interface Overlay {
   cursor: Point | null;
   pathSource: number | null;
   path: number[];
+  /** True while the path follows the cursor (start chosen, end not yet clicked). */
+  pathPreview: boolean;
+  /** Text box drawn next to the path's end point. */
+  pathLabel: { at: number; lines: string[]; bad: boolean } | null;
+  /** End point that cannot be reached from pathSource (drawn as a red dashed segment). */
+  unreachable: number | null;
   worstPair: readonly [number, number] | null;
   frame: Frame | null;
   voronoi: readonly VoronoiEdge[] | null;
@@ -72,7 +78,7 @@ export const COLORS = {
   point: '#1d2433',
   duplicate: '#c0392b',
   hover: '#e67e22',
-  path: '#e67e22',
+  path: '#c2255c',
   worst: '#8e44ad',
   removed: 'rgba(214, 69, 65, 0.28)',
   added: 'rgba(39, 174, 96, 0.28)',
@@ -204,9 +210,17 @@ export function draw(
   }
 
   // Shortest path
+  if (ov.unreachable !== null && ov.pathSource !== null && !frame && points[ov.unreachable] && points[ov.pathSource]) {
+    ctx.strokeStyle = COLORS.candidateBad;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    strokeEdges(ctx, S, [[ov.pathSource, ov.unreachable]]);
+    ctx.setLineDash([]);
+  }
   if (ov.path.length > 1 && !frame) {
     ctx.strokeStyle = COLORS.path;
-    ctx.lineWidth = 4;
+    ctx.globalAlpha = ov.pathPreview ? 0.55 : 1;
+    ctx.lineWidth = ov.pathPreview ? 3 : 4.5;
     ctx.lineJoin = 'round';
     ctx.beginPath();
     ov.path.forEach((v, k) => {
@@ -220,6 +234,7 @@ export function draw(
     ctx.lineWidth = 1.5;
     strokeEdges(ctx, S, [[a, b]]);
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
   }
 
   // Rubber band while drawing constraints
@@ -263,6 +278,8 @@ export function draw(
   ring(ov.chainFrom, COLORS.constraint, 8);
   ring(ov.hoverPoint, COLORS.hover);
 
+  if (ov.pathLabel && !frame && points[ov.pathLabel.at]) drawLabel(ctx, cam, S(ov.pathLabel.at), ov.pathLabel.lines, ov.pathLabel.bad);
+
   if (ov.showLabels && points.length <= 400) {
     ctx.fillStyle = '#3d4657';
     ctx.font = '11px ui-monospace, Menlo, monospace';
@@ -271,6 +288,26 @@ export function draw(
       ctx.fillText(String(i), s.x + 6, s.y - 6);
     });
   }
+}
+
+function drawLabel(ctx: CanvasRenderingContext2D, cam: Camera, at: { x: number; y: number }, lines: string[], bad: boolean): void {
+  ctx.font = '12px system-ui, -apple-system, sans-serif';
+  const pad = 7, lh = 16;
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 2 * pad;
+  const h = lines.length * lh + 2 * pad - 4;
+  // Prefer up-right of the point; flip to stay on screen.
+  let x = at.x + 14, y = at.y - h - 10;
+  if (x + w > cam.width - 8) x = at.x - w - 14;
+  if (y < 8) y = at.y + 14;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.strokeStyle = bad ? COLORS.candidateBad : COLORS.path;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#1d2433';
+  lines.forEach((l, k) => ctx.fillText(l, x + pad, y + pad + 9 + k * lh));
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera): void {
