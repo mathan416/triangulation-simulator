@@ -53,7 +53,7 @@ let showVoronoi = false;
 let chainStart: number | null = null;
 let pathTarget: number | null = null;
 
-const anim = { frames: [] as Frame[], index: 0, playing: false, timer: 0 };
+const anim = { frames: [] as Frame[], index: 0, playing: false, timer: 0, error: null as string | null };
 
 // ---------------------------------------------------------------------------
 // Updating
@@ -144,8 +144,10 @@ function refreshUi(): void {
   $<HTMLButtonElement>('redo').disabled = !history.canRedo;
 
   const err = $('error');
-  err.hidden = !result.error;
-  err.textContent = result.error ?? '';
+  const message = result.error ?? result.warning;
+  err.hidden = !message;
+  err.textContent = message ?? '';
+  err.classList.toggle('warning', !result.error && !!result.warning);
 
   const fmt = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
   $('stats').innerHTML =
@@ -172,7 +174,11 @@ function refreshUi(): void {
   $('worstBtn').textContent = showWorst ? 'Hide worst pair' : 'Show worst pair';
 
   const msg = animationSupport(doc);
-  $('animMsg').textContent = anim.frames.length ? `Step ${anim.index + 1} of ${anim.frames.length}` : (msg ?? 'Press Play to watch the algorithm step by step.');
+  const animMsg = $('animMsg');
+  animMsg.textContent = anim.frames.length
+    ? `Step ${anim.index + 1} of ${anim.frames.length}`
+    : (anim.error ?? msg ?? 'Press Play to watch the algorithm step by step.');
+  animMsg.classList.toggle('warn', !anim.frames.length && anim.error !== null);
   for (const id of ['animPlay', 'animStep', 'animBack']) $<HTMLButtonElement>(id).disabled = msg !== null && !anim.frames.length;
   $<HTMLButtonElement>('animStop').disabled = !anim.frames.length;
   $('animPlay').textContent = anim.playing ? '❚❚ Pause' : '▶︎ Play';
@@ -202,13 +208,19 @@ function redraw(): void {
 
 function startAnimation(): boolean {
   if (anim.frames.length) return true;
+  anim.error = null;
+  if (result.error) {
+    anim.error = `Can't animate: ${result.error}`;
+    return false;
+  }
   try {
     anim.frames = recordFrames(doc);
   } catch (e) {
-    $('animMsg').textContent = e instanceof Error ? e.message : String(e);
+    anim.error = `Can't animate: ${e instanceof Error ? e.message : String(e)}`;
     return false;
   }
   anim.index = 0;
+  if (!anim.frames.length) anim.error = 'Nothing to animate for this input.';
   return anim.frames.length > 0;
 }
 
@@ -252,6 +264,7 @@ function step(delta: number): void {
 }
 
 function stopAnimation(): void {
+  anim.error = null;
   anim.playing = false;
   clearTimeout(anim.timer);
   anim.frames = [];
@@ -524,7 +537,7 @@ $('genBtn').addEventListener('click', () => {
   if (kind === 'polygon' && !['cdt', 'ear-clipping', 'greedy-constrained'].includes(method)) method = 'cdt';
   ov.pathSource = pathTarget = null;
   showWorst = false;
-  commit({ ...doc, ...g, method, insideOnly: kind === 'polygon' ? true : doc.insideOnly });
+  commit({ ...doc, ...g, method, insideOnly: kind === 'polygon' });
   cam.fit(doc.points);
   redraw();
 });
@@ -534,7 +547,7 @@ $('redo').addEventListener('click', () => { if (history.redo()) { doc = history.
 $('clear').addEventListener('click', () => {
   ov.pathSource = pathTarget = null;
   endChain();
-  commit({ ...doc, points: [], constraints: [] });
+  commit({ ...doc, points: [], constraints: [], insideOnly: false });
 });
 $('fit').addEventListener('click', () => { cam.fit(doc.points); redraw(); });
 $<HTMLInputElement>('showCircles').addEventListener('change', (e) => { ov.showCircumcircle = (e.target as HTMLInputElement).checked; redraw(); });

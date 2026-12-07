@@ -63,3 +63,15 @@ test('JSON round trip and v1 import', () => {
   assert.equal(v1.doc.points.length, 4);
   assert.match(v1.note, /v1/);
 });
+
+test('an empty "inside only" result is explained rather than silently blank', () => {
+  let doc: DocState = { ...emptyDoc('cdt'), insideOnly: true };
+  for (const p of [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) doc = addPoint(doc, p);
+  doc = addConstraint(addConstraint(doc, 0, 1), 1, 2); // open polyline
+  const r = compute(doc);
+  assert.equal(r.triangles.length, 0);
+  assert.match(r.warning ?? '', /no constraint loop is closed/);
+  const closed = addConstraint(addConstraint(doc, 2, 3), 3, 0);
+  assert.equal(compute(closed).warning, null);
+  assert.equal(compute(closed).triangles.length, 2);
+});

@@ -63,3 +63,4 @@ dd.bad { color: var(--red); }
   background: #fdecea; border: 1px solid #f1b0a9; color: #7d1d14; border-radius: 6px;
 }
 .hint.warn { color: #9a3412; background: #fff4e5; border: 1px solid #f5c48a; border-radius: 6px; padding: 6px 8px; }
+#error.warning { background: #fff4e5; border-color: #f5c48a; color: #7a3410; }

@@ -29,6 +29,8 @@ export interface ComputeResult {
   readonly graph: Graph;
   /** Method-specific figures shown under Measurements, e.g. the number of flips. */
   readonly notes: [string, string][];
+  /** Not an error, but the result is probably not what the user expects (e.g. empty). */
+  readonly warning: string | null;
 }
 
 /** Above these sizes a method is too slow to recompute on every mouse move. */
@@ -96,7 +98,17 @@ export function compute(doc: DocState): ComputeResult {
     minAngle: minimumAngle(points, triangles),
     graph: buildGraph(points, edges),
     notes,
+    warning: explainEmpty(doc, triangles.length, error),
   };
+}
+
+function explainEmpty(doc: DocState, triangleCount: number, error: string | null): string | null {
+  if (error || triangleCount > 0 || doc.points.length < 3) return null;
+  if (doc.method === 'cdt' && doc.insideOnly && doc.constraints.length) {
+    return '“Only inside constraint loops” is on, but no constraint loop is closed, so there is nothing inside to triangulate. ' +
+      'Close a loop (click its first point again) or untick the option.';
+  }
+  return null;
 }
 
 export function dilation(result: ComputeResult): DilationReport {
