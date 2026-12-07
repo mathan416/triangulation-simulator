@@ -25,6 +25,26 @@ path along edges (purple) round its end: 294 units, a dilation of 5.34.*
 | ![Constrained Delaunay triangulation of a polygon with a hole](docs/images/constrained-delaunay-hole.png) | |
 | **Constrained Delaunay, inside only.** Two constraint loops (green) give a polygon with a hole; only the region between them is triangulated. | |
 
+## Version 3: shading and terrain
+
+| | |
+|---|---|
+| ![Volcano terrain with hill-shading and contour lines](docs/images/terrain-contours.png) | ![The same terrain in the 3D view](docs/images/terrain-3d.png) |
+| **Terrain.** Give the points heights (rolling hills, a ridge, a volcano or a plane) and the triangulation becomes a surface: hill-shaded, with contour lines (every fifth heavier). The app reports how far the triangulated surface is from the true one. | **3D view.** Drag to orbit, scroll to zoom, adjust the vertical exaggeration. Shortest paths and stretch can also be measured over the surface in 3D. |
+| ![Triangle quality shading: greedy](docs/images/quality-greedy.png) | ![Triangle quality shading: Delaunay](docs/images/quality-delaunay.png) |
+| **Shade by triangle quality: Greedy.** Darker means a smaller smallest angle; 8 slivers under 10°. | **The same points, Delaunay:** 5 slivers. Delaunay maximises the smallest angle over all triangulations. |
+
+Other shading modes: stretch from a chosen point, worst stretch from each point (Voronoi cells), and the
+triangles where two methods disagree. Height error on smooth terrains, 300 random points
+(`npm run bench`):
+
+| Terrain | Delaunay | Greedy | Sweep, no flips |
+|---|---|---|---|
+| Rolling hills | 5.08 | 5.14 | 36.24 |
+| Winding ridge | 12.50 | 13.12 | 60.55 |
+| Volcano | 3.76 | 4.19 | 28.05 |
+| Tilted plane | 0 | 0 | 0 |
+
 ## Layout
 
 | Path | What |
@@ -32,9 +52,9 @@ path along edges (purple) round its end: 294 units, a dilation of 5.34.*
 | `Triang.exe` | **v1.0** (4 March 1998), Windows / MFC 4.0. The original source is lost. Needs the MFC 4.0 runtime (`MFC40.DLL`, `MSVCRT40.DLL`), which is not included here. |
 | `Triang1` | A document saved by v1: four points and their Delaunay triangulation |
 | `reconstructed/` | v1 source recovered by decompiling `Triang.exe`, with a bug analysis (`README.md`, `notes/`) |
-| `v2/` | **v2**: exact-arithmetic TypeScript library + interactive browser app (`v2/README.md`) |
+| `v2/` | **v2 / v3**: exact-arithmetic TypeScript library + interactive browser app (`v2/README.md`). Version 3.0 adds shading, terrain and the 3D view. |
 
-## Running v2
+## Running the app
 
     cd v2
     npm install

@@ -64,3 +64,5 @@ dd.bad { color: var(--red); }
 }
 .hint.warn { color: #9a3412; background: #fff4e5; border: 1px solid #f5c48a; border-radius: 6px; padding: 6px 8px; }
 #error.warning { background: #fff4e5; border-color: #f5c48a; color: #7a3410; }
+.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; color: var(--muted); }
+.stack select { color: var(--ink); }

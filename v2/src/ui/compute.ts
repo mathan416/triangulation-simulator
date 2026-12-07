@@ -5,6 +5,8 @@
 
 import { buildGraph, graphDilation, type DilationReport, type Graph } from '../analysis/paths.ts';
 import { edgesOfTriangles, euclidean } from '../geometry/points.ts';
+import { triangleQuality } from '../analysis/quality.ts';
+import { interpolationError, terrainFunction } from '../analysis/terrain.ts';
 import { predicateStats, resetPredicateStats } from '../geometry/predicates.ts';
 import type { Edge, Point, Triangle } from '../geometry/types.ts';
 import { constrainedDelaunay } from '../triangulation/constrained-delaunay.ts';
@@ -42,7 +44,12 @@ export const LIMITS: Partial<Record<Method, number>> = {
   'ear-clipping': 3000,
 };
 
-export function compute(doc: DocState): ComputeResult {
+export interface ComputeOptions {
+  /** Measure distances in 3D over the terrain (when the document has heights). */
+  readonly use3D?: boolean;
+}
+
+export function compute(doc: DocState, options: ComputeOptions = {}): ComputeResult {
   const { points, constraints, method } = doc;
   const t0 = performance.now();
   resetPredicateStats();
@@ -95,9 +102,9 @@ export function compute(doc: DocState): ComputeResult {
     ms,
     exactFallbacks: predicateStats.orientExact + predicateStats.inCircleExact,
     totalLength: edges.reduce((s, [a, b]) => s + euclidean(points[a]!, points[b]!), 0),
-    minAngle: minimumAngle(points, triangles),
-    graph: buildGraph(points, edges),
-    notes,
+    minAngle: triangles.length ? triangleQuality(points, triangles).worst : null,
+    graph: buildGraph(points, edges, options.use3D && doc.heights ? doc.heights : undefined),
+    notes: notes.concat(terrainNotes(doc, triangles)),
     warning: explainEmpty(doc, triangles.length, error),
   };
 }
@@ -115,18 +122,12 @@ export function dilation(result: ComputeResult): DilationReport {
   return graphDilation(result.graph);
 }
 
-function minimumAngle(points: readonly Point[], triangles: readonly Triangle[]): number | null {
-  if (!triangles.length) return null;
-  let min = Infinity;
-  for (const t of triangles) {
-    for (let k = 0; k < 3; k++) {
-      const a = points[t[k]!]!, b = points[t[(k + 1) % 3]!]!, c = points[t[(k + 2) % 3]!]!;
-      const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - a.x, vy = c.y - a.y;
-      const ang = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
-      if (ang < min) min = ang;
-    }
-  }
-  return (min * 180) / Math.PI;
+/** Interpolation error of the triangulated surface against the terrain model it was sampled from. */
+function terrainNotes(doc: DocState, triangles: readonly Triangle[]): [string, string][] {
+  if (!doc.heights || !doc.terrain || !triangles.length) return [];
+  const f = terrainFunction(doc.terrain.kind, doc.terrain.seed);
+  const e = interpolationError(doc.points, doc.heights, triangles, f, 70);
+  return [['Height error (RMS)', e.rms.toFixed(2)], ['Height error (max)', e.max.toFixed(2)]];
 }
 
 // ---------------------------------------------------------------------------

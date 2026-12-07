@@ -1,3 +1,4 @@
+import { terrainFunction, type TerrainKind } from '../analysis/terrain.ts';
 import type { Edge, Point } from '../geometry/types.ts';
 
 export type Method =
@@ -27,10 +28,38 @@ export interface DocState {
   readonly method: Method;
   /** CDT only: keep triangles enclosed by constraint loops. */
   readonly insideOnly: boolean;
+  /** Height of each point (terrain), or null for a flat point set. */
+  readonly heights: number[] | null;
+  /** The height model the heights came from (lets us measure interpolation error); null if imported or none. */
+  readonly terrain: { kind: TerrainKind; seed: number } | null;
 }
 
 export function emptyDoc(method: Method = 'delaunay-dc'): DocState {
-  return { points: [], constraints: [], method, insideOnly: false };
+  return { points: [], constraints: [], method, insideOnly: false, heights: null, terrain: null };
+}
+
+/** Height for a new point at p: from the terrain model, else the nearest existing point's height. */
+function heightAt(doc: DocState, p: Point): number {
+  if (doc.terrain) return terrainFunction(doc.terrain.kind, doc.terrain.seed)(p.x, p.y);
+  let best = 0, bestD = Infinity;
+  doc.points.forEach((q, i) => {
+    const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = doc.heights?.[i] ?? 0;
+    }
+  });
+  return best;
+}
+
+/** Give every point a height from a terrain model. */
+export function applyTerrain(doc: DocState, kind: TerrainKind, seed: number): DocState {
+  const f = terrainFunction(kind, seed);
+  return { ...doc, heights: doc.points.map((p) => f(p.x, p.y)), terrain: { kind, seed } };
+}
+
+export function removeTerrain(doc: DocState): DocState {
+  return { ...doc, heights: null, terrain: null };
 }
 
 /** Linear undo history of immutable snapshots. */
@@ -85,23 +114,31 @@ export class History {
 // ---------------------------------------------------------------------------
 
 export function addPoint(doc: DocState, p: Point): DocState {
-  return { ...doc, points: [...doc.points, p] };
+  const heights = doc.heights ? [...doc.heights, heightAt(doc, p)] : null;
+  return { ...doc, points: [...doc.points, p], heights };
 }
 
+/** Move a point. On a modelled terrain its height follows the ground; imported heights move with the point. */
 export function movePoint(doc: DocState, i: number, p: Point): DocState {
   const points = doc.points.slice();
   points[i] = p;
-  return { ...doc, points };
+  let heights = doc.heights;
+  if (heights && doc.terrain) {
+    heights = heights.slice();
+    heights[i] = terrainFunction(doc.terrain.kind, doc.terrain.seed)(p.x, p.y);
+  }
+  return { ...doc, points, heights };
 }
 
 /** Delete a point, dropping constraints that use it and renumbering the rest. */
 export function deletePoint(doc: DocState, i: number): DocState {
   const points = doc.points.filter((_, k) => k !== i);
+  const heights = doc.heights ? doc.heights.filter((_, k) => k !== i) : null;
   const shift = (v: number) => (v > i ? v - 1 : v);
   const constraints = doc.constraints
     .filter(([a, b]) => a !== i && b !== i)
     .map(([a, b]): Edge => [shift(a), shift(b)]);
-  return { ...doc, points, constraints };
+  return { ...doc, points, constraints, heights };
 }
 
 export function addConstraint(doc: DocState, a: number, b: number): DocState {
@@ -130,7 +167,7 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-export type Generator = 'uniform' | 'clustered' | 'grid' | 'circle' | 'polygon';
+export type Generator = 'uniform' | 'clustered' | 'grid' | 'circle' | 'polygon' | 'terrain';
 
 /** Generate points in a 1000 × 800 box (integer coordinates, like v1's clicks). */
 export function generate(kind: Generator, n: number, seed = Date.now()): { points: Point[]; constraints: Edge[] } {
@@ -167,6 +204,9 @@ export function generate(kind: Generator, n: number, seed = Date.now()): { point
         })),
         constraints: [],
       };
+    case 'terrain':
+      // Random sample points; heights are added by the caller from a terrain model.
+      return { points: Array.from({ length: n }, () => round({ x: 20 + r() * (W - 40), y: 20 + r() * (H - 40) })), constraints: [] };
     case 'polygon': {
       // Random star-shaped polygon, with its boundary as constraints.
       const m = Math.max(3, n);

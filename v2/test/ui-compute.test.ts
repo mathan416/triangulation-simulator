@@ -75,3 +75,38 @@ test('an empty "inside only" result is explained rather than silently blank', ()
   assert.equal(compute(closed).warning, null);
   assert.equal(compute(closed).triangles.length, 2);
 });
+
+test('terrain heights follow the points through edits and survive a save', async () => {
+  const { applyTerrain, movePoint, removeTerrain } = await import('../src/ui/model.ts');
+  const { terrainFunction } = await import('../src/analysis/terrain.ts');
+  let doc: DocState = { ...emptyDoc('delaunay-dc'), ...generate('terrain', 30, 4) };
+  doc = applyTerrain(doc, 'hills', 77);
+  const f = terrainFunction('hills', 77);
+  const onGround = (d: DocState) => d.points.every((p, i) => Math.abs(d.heights![i]! - f(p.x, p.y)) < 1e-9);
+  assert.ok(onGround(doc));
+  doc = addPoint(doc, { x: 500, y: 400 });
+  doc = movePoint(doc, 3, { x: 123, y: 456 });
+  doc = deletePoint(doc, 0);
+  assert.equal(doc.heights!.length, doc.points.length);
+  assert.ok(onGround(doc));
+  const r = compute(doc);
+  assert.ok(r.notes.some(([k]) => k === 'Height error (RMS)'));
+  assert.deepEqual(parseDocument(new TextEncoder().encode(toJson(doc))).doc, doc);
+  // 3D distances: every edge weight is at least its 2D length.
+  const flat = compute(doc).graph, hilly = compute(doc, { use3D: true }).graph;
+  hilly.adjacency.forEach((adj, v) => adj.forEach(([, w], k) => assert.ok(w >= flat.adjacency[v]![k]![1] - 1e-12)));
+  assert.equal(removeTerrain(doc).heights, null);
+});
+
+test('every shading mode produces a legend and no errors', async () => {
+  const { computeShading, SHADE_MODES } = await import('../src/ui/shading.ts');
+  const { applyTerrain } = await import('../src/ui/model.ts');
+  const doc = applyTerrain({ ...emptyDoc('cdt'), ...generate('polygon', 25, 3) }, 'volcano', 5);
+  const result = compute(doc);
+  for (const { id } of SHADE_MODES) {
+    const s = computeShading({ mode: id, doc, result, source: 0, compareWith: 'greedy', use3D: false });
+    if (id === 'none') assert.equal(s.legend, null);
+    else assert.ok(s.legend?.title, id);
+    if (s.triangleFill) assert.equal(s.triangleFill.length, result.triangles.length, id);
+  }
+});

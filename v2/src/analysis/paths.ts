@@ -16,18 +16,28 @@ import type { Edge, Point } from '../geometry/types.ts';
 
 export interface Graph {
   readonly points: readonly Point[];
+  /** When present, distances (edge weights and straight lines) are measured in 3D over the terrain. */
+  readonly heights?: ArrayLike<number>;
   /** adjacency[v] = list of [neighbour, edge length] */
   readonly adjacency: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
 }
 
-export function buildGraph(points: readonly Point[], edges: readonly Edge[]): Graph {
+/** Distance between two vertices of the graph: 2D, or 3D if the graph has heights. */
+export function vertexDistance(graph: Pick<Graph, 'points' | 'heights'>, a: number, b: number): number {
+  const p = graph.points[a]!, q = graph.points[b]!;
+  if (!graph.heights) return euclidean(p, q);
+  return Math.hypot(p.x - q.x, p.y - q.y, graph.heights[a]! - graph.heights[b]!);
+}
+
+export function buildGraph(points: readonly Point[], edges: readonly Edge[], heights?: ArrayLike<number>): Graph {
   const adjacency: [number, number][][] = points.map(() => []);
+  const g = heights ? { points, heights } : { points };
   for (const [a, b] of edges) {
-    const w = euclidean(points[a]!, points[b]!);
+    const w = vertexDistance(g, a, b);
     adjacency[a]!.push([b, w]);
     adjacency[b]!.push([a, w]);
   }
-  return { points, adjacency };
+  return heights ? { points, heights, adjacency } : { points, adjacency };
 }
 
 export interface ShortestPathTree {
@@ -74,7 +84,7 @@ export function shortestPath(graph: Graph, source: number, target: number): Path
 
 export function pathFromTree(graph: Graph, tree: ShortestPathTree, target: number): PathResult {
   const graphDistance = tree.dist[target]!;
-  const straightDistance = euclidean(graph.points[tree.source]!, graph.points[target]!);
+  const straightDistance = vertexDistance(graph, tree.source, target);
   const path: number[] = [];
   if (graphDistance < Infinity) for (let v = target; v !== -1; v = tree.prev[v]!) path.push(v);
   path.reverse();
@@ -106,7 +116,7 @@ export function graphDilation(graph: Graph, vertices?: readonly number[]): Dilat
     const tree = dijkstra(graph, vs[a]!);
     for (let b = a + 1; b < vs.length; b++) {
       const t = vs[b]!;
-      const straight = euclidean(graph.points[vs[a]!]!, graph.points[t]!);
+      const straight = vertexDistance(graph, vs[a]!, t);
       if (straight === 0) continue;
       const ratio = tree.dist[t]! / straight;
       pairs++;
@@ -120,6 +130,28 @@ export function graphDilation(graph: Graph, vertices?: readonly number[]): Dilat
   }
   const connected = pairs - disconnected;
   return { max, worstPair, mean: connected ? sum / connected : 0, pairs, disconnectedPairs: disconnected };
+}
+
+/**
+ * Worst dilation from each vertex to any other vertex (Infinity if some vertex
+ * is unreachable; 0 for vertices with no edges). n Dijkstra runs.
+ */
+export function vertexDilation(graph: Graph): Float64Array {
+  const n = graph.points.length;
+  const out = new Float64Array(n);
+  const active = graph.adjacency.flatMap((adj, v) => (adj.length ? [v] : []));
+  for (const s of active) {
+    const tree = dijkstra(graph, s);
+    let worst = 1;
+    for (const t of active) {
+      if (t === s) continue;
+      const straight = vertexDistance(graph, s, t);
+      if (straight === 0) continue;
+      worst = Math.max(worst, tree.dist[t]! / straight);
+    }
+    out[s] = worst;
+  }
+  return out;
 }
 
 class MinHeap {

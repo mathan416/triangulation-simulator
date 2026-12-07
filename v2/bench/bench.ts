@@ -45,3 +45,27 @@ for (const [name, f] of methods) {
   }
   console.log(`  ${name.padEnd(9)} max ${max.toFixed(3)}   mean ${mean.toFixed(3)}   total edge length ${len.toFixed(0)}`);
 }
+
+// ---------------------------------------------------------------------------
+// Terrain: how well each triangulation reproduces a smooth surface (TIN interpolation)
+// ---------------------------------------------------------------------------
+import { interpolationError, terrainFunction, TERRAINS } from '../src/analysis/terrain.ts';
+import { triangleQuality } from '../src/analysis/quality.ts';
+import { sweepTriangulation } from '../src/triangulation/edge-flip.ts';
+
+console.log('\nTerrain height error (RMS, mean of 5 sets of 300 points) and mean smallest angle');
+console.log('  terrain               Delaunay        Greedy          Sweep (no flips)');
+for (const { id, label } of TERRAINS) {
+  const acc = { d: [0, 0], g: [0, 0], s: [0, 0] };
+  for (let seed = 1; seed <= 5; seed++) {
+    const f = terrainFunction(id, seed);
+    const pts = randomPoints(300, seed * 31).map((p) => ({ x: p.x, y: p.y * 0.8 }));
+    const h = pts.map((p) => f(p.x, p.y));
+    for (const [k, t] of [['d', delaunayDivideAndConquer(pts)], ['g', greedyTriangulation(pts)], ['s', sweepTriangulation(pts)]] as const) {
+      acc[k][0]! += interpolationError(pts, h, t.triangles, f).rms / 5;
+      acc[k][1]! += triangleQuality(pts, t.triangles).mean / 5;
+    }
+  }
+  const cell = ([rms, ang]: number[]) => `${rms!.toFixed(2).padStart(6)} / ${ang!.toFixed(1).padStart(4)}°`;
+  console.log(`  ${label.padEnd(20)}  ${cell(acc.d)}  ${cell(acc.g)}  ${cell(acc.s)}`);
+}
