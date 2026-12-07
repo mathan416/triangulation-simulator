@@ -3,7 +3,7 @@
 A rewrite of the 1998 Carleton honours project (*Triangulation Simulator v1.0*,
 95.495, advisor Prosenjit Bose): an exact triangulation library plus an interactive
 browser app. Version 3 adds shading, terrain and a 3D view to version 2 (`../v2/`).
-See `../reconstructed/` for the decompiled v1 and its bug analysis.
+See `../v1/reconstructed/` for the decompiled v1 and its bug analysis.
 
 ![Rolling hills, shaded by elevation, spinning in the 3D view](../docs/images/v3-spin.gif)
 
@@ -61,7 +61,7 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
 | `triangulation/mesh.ts` | Directed-edge triangle mesh with O(1) adjacency and flips |
 | `triangulation/constrained-delaunay.ts` | CDT by cavity retriangulation (Anglada); even–odd interior extraction |
 | `geometry/constraints.ts` | Splits constraints at points they pass through; rejects crossings |
-| `io/v1-format.ts` | Reads v1 documents (e.g. `../Triang1`), including constrained edges |
+| `io/v1-format.ts` | Reads v1 documents (e.g. `../v1/Triang1`), including constrained edges |
 | `ui/` | Browser app (model + undo, compute + animation recording, renderer, controller) |
 
 Conventions: y axis up (as in v1's MM_LOENGLISH); all results index the caller's point array;

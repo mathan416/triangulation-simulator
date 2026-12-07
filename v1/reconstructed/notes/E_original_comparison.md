@@ -1,6 +1,6 @@
 # The decompilation against the original source
 
-The original source (`../../v1/source/`, newest file 31 March 1998) turned up after this
+The original source (`../../source/`, newest file 31 March 1998) turned up after this
 decompilation of `Triang.exe` (4 March 1998) was made. This note compares the two.
 
 ## Names
@@ -70,6 +70,6 @@ matrix by ID and so records those edges between the wrong nodes. The constraint 
 fresh nodes whose ID is 0, so they never enter the matrix. `SpanningRatio()` builds the visibility
 graph on top of the same edge array, so both sides of the ratio are affected.
 
-[`../../v1/port/`](../../v1/port/) ports the 1998 algorithms faithfully and measures the effect: when
+[`../../port/`](../../port/) ports the 1998 algorithms faithfully and measures the effect: when
 constraints cut across the triangulation the ratio is inflated (for example 3.01 instead of 1.30);
 when they lie along existing edges nothing changes, which is consistent with the thesis's results.

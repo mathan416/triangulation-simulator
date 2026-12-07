@@ -59,7 +59,7 @@ test('history: undo / redo / coalesce', () => {
 test('JSON round trip and v1 import', () => {
   const doc = sample('cdt');
   assert.deepEqual(parseDocument(new TextEncoder().encode(toJson(doc))).doc, doc);
-  const v1 = parseDocument(readFileSync(new URL('../../Triang1', import.meta.url)));
+  const v1 = parseDocument(readFileSync(new URL('../../v1/Triang1', import.meta.url)));
   assert.equal(v1.doc.points.length, 4);
   assert.match(v1.note, /v1/);
 });

@@ -41,7 +41,7 @@ test('Delaunay dilation stays below the known bound (< 2) on random sets', () =>
 });
 
 test('reads the original v1 document "Triang1"', () => {
-  const bytes = readFileSync(new URL('../../Triang1', import.meta.url));
+  const bytes = readFileSync(new URL('../../v1/Triang1', import.meta.url));
   const doc = readV1Document(bytes);
   assert.equal(doc.version, 2);
   assert.equal(doc.mode, 'triangulate');

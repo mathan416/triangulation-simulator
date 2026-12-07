@@ -12,7 +12,7 @@ clipping ("Otectomy"), with constrained variants, and to calculate the ratio.
 **Findings:** the spanning ratio grew with the number of points (Delaunay 1.14 at 10 points to 1.49 at
 500; Greedy up to 1.53) and when a mesh was stretched; Greedy was the same as or worse than Delaunay in
 most cases; and adding constrained edges to the same points lowered the ratio. Full text, both results
-tables and references: **[docs/thesis.md](docs/thesis.md)**.
+tables and references, in full: **[v1/docs/thesis.md](v1/docs/thesis.md)**.
 
 This repository holds the recovered 1998 program and its modern successors: v2 rebuilds the
 algorithms exactly and correctly, and v3 adds shading, terrain and a 3D view.
@@ -63,11 +63,7 @@ triangles where two methods disagree. Height error on smooth terrains, 300 rando
 
 | Path | What |
 |---|---|
-| `Triang.exe` | **v1.0** (4 March 1998), Windows / MFC 4.0: an earlier build than the one used for the thesis results (13 April 1998). The original source is lost. Needs the MFC 4.0 runtime (`MFC40.DLL`, `MSVCRT40.DLL`), which is not included here. |
-| `Triang1` | A document saved by v1: four points and their Delaunay triangulation |
-| `docs/thesis.md` | The thesis: abstract, method, results tables, conclusion and references, transcribed from the printed copy |
-| `reconstructed/` | v1 source recovered by decompiling `Triang.exe`, with a bug analysis (`README.md`, `notes/`) |
-| `v1/` | **The original 1998 source and documentation**, recovered from the project diskette, with the user manual's screenshots and a faithful port of the algorithms (`v1/README.md`) |
+| `v1/` | **Everything from 1998** (`v1/README.md`): the thesis in full, the program (`Triang.exe`) and a document it saved (`Triang1`), the original source and manuals recovered from the project diskette, the decompilation made before the source was found, and a faithful port of the algorithms that measures how their bugs affected the results |
 | `v2/` | **v2.0**: exact-arithmetic TypeScript library + interactive browser app (`v2/README.md`) |
 | `v3/` | **v3.0** (current): v2 plus shading, terrain and the 3D view (`v3/README.md`) |
 

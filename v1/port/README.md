@@ -58,4 +58,7 @@ The user interface, drawing, files, and ear clipping (not used in the thesis res
 quicksort pivot is replaced by a stable sort; ties between equal-length edges are therefore broken
 by position, which can differ from the 1998 run but does not change the set of edges for points in
 general position. Floating point follows the C++ types (float for lengths, double for the circle
-radius); the 1998 x87 code may have kept some intermediates at higher precision.
+radius). The 1998 program may have kept some intermediate results at higher precision than that:
+Pentium-era processors did floating-point arithmetic internally with 80 bits, so values that stayed in
+the processor between steps were more precise than a stored `float`. This only matters for borderline
+comparisons.
