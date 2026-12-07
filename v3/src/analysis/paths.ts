@@ -40,6 +40,28 @@ export function buildGraph(points: readonly Point[], edges: readonly Edge[], hei
   return heights ? { points, heights, adjacency } : { points, adjacency };
 }
 
+/**
+ * What a path along the triangulation is compared with. `straight`: the straight-line
+ * distance (classic dilation). `visibility`: the shortest path in the visibility graph
+ * (the 1998 thesis's spanning ratio; see visibility.ts). Same without constraints.
+ */
+export interface Reference {
+  readonly kind: 'straight' | 'visibility';
+  /** Reference distance from `source` to every vertex. */
+  distancesFrom(source: number): ArrayLike<number>;
+}
+
+export function straightReference(graph: Pick<Graph, 'points' | 'heights'>): Reference {
+  return {
+    kind: 'straight',
+    distancesFrom(source: number) {
+      const out = new Float64Array(graph.points.length);
+      for (let t = 0; t < out.length; t++) out[t] = vertexDistance(graph, source, t);
+      return out;
+    },
+  };
+}
+
 export interface ShortestPathTree {
   readonly source: number;
   readonly dist: Float64Array;
@@ -74,22 +96,25 @@ export interface PathResult {
   readonly path: number[];
   readonly graphDistance: number;
   readonly straightDistance: number;
-  /** graphDistance / straightDistance; Infinity if unreachable. */
+  /** The distance the path is compared with (straight line, or visibility-graph path). */
+  readonly referenceDistance: number;
+  /** graphDistance / referenceDistance; Infinity if unreachable. */
   readonly dilation: number;
 }
 
-export function shortestPath(graph: Graph, source: number, target: number): PathResult {
-  return pathFromTree(graph, dijkstra(graph, source), target);
+export function shortestPath(graph: Graph, source: number, target: number, reference?: Reference): PathResult {
+  return pathFromTree(graph, dijkstra(graph, source), target, reference);
 }
 
-export function pathFromTree(graph: Graph, tree: ShortestPathTree, target: number): PathResult {
+export function pathFromTree(graph: Graph, tree: ShortestPathTree, target: number, reference?: Reference): PathResult {
   const graphDistance = tree.dist[target]!;
   const straightDistance = vertexDistance(graph, tree.source, target);
+  const referenceDistance = reference ? reference.distancesFrom(tree.source)[target]! : straightDistance;
   const path: number[] = [];
   if (graphDistance < Infinity) for (let v = target; v !== -1; v = tree.prev[v]!) path.push(v);
   path.reverse();
-  const dilation = straightDistance === 0 ? 1 : graphDistance / straightDistance;
-  return { path, graphDistance, straightDistance, dilation };
+  const dilation = referenceDistance === 0 ? 1 : graphDistance / referenceDistance;
+  return { path, graphDistance, straightDistance, referenceDistance, dilation };
 }
 
 export interface DilationReport {
@@ -105,19 +130,21 @@ export interface DilationReport {
 
 /**
  * Dilation over all pairs of the given vertices (default: every vertex with at
- * least one edge). n Dijkstra runs: O(n (V + E) log V).
+ * least one edge), against straight lines or another reference (e.g. the visibility
+ * graph, giving the thesis's spanning ratio). n Dijkstra runs: O(n (V + E) log V).
  */
-export function graphDilation(graph: Graph, vertices?: readonly number[]): DilationReport {
+export function graphDilation(graph: Graph, vertices?: readonly number[], reference: Reference = straightReference(graph)): DilationReport {
   const vs = vertices ?? graph.adjacency.flatMap((adj, v) => (adj.length ? [v] : []));
   let max = 0;
   let worstPair: [number, number] | null = null;
   let sum = 0, pairs = 0, disconnected = 0;
   for (let a = 0; a < vs.length; a++) {
     const tree = dijkstra(graph, vs[a]!);
+    const ref = reference.distancesFrom(vs[a]!);
     for (let b = a + 1; b < vs.length; b++) {
       const t = vs[b]!;
-      const straight = vertexDistance(graph, vs[a]!, t);
-      if (straight === 0) continue;
+      const straight = ref[t]!;
+      if (straight === 0 || straight === Infinity) continue;
       const ratio = tree.dist[t]! / straight;
       pairs++;
       if (ratio === Infinity) disconnected++;
@@ -136,17 +163,18 @@ export function graphDilation(graph: Graph, vertices?: readonly number[]): Dilat
  * Worst dilation from each vertex to any other vertex (Infinity if some vertex
  * is unreachable; 0 for vertices with no edges). n Dijkstra runs.
  */
-export function vertexDilation(graph: Graph): Float64Array {
+export function vertexDilation(graph: Graph, reference: Reference = straightReference(graph)): Float64Array {
   const n = graph.points.length;
   const out = new Float64Array(n);
   const active = graph.adjacency.flatMap((adj, v) => (adj.length ? [v] : []));
   for (const s of active) {
     const tree = dijkstra(graph, s);
+    const ref = reference.distancesFrom(s);
     let worst = 1;
     for (const t of active) {
       if (t === s) continue;
-      const straight = vertexDistance(graph, s, t);
-      if (straight === 0) continue;
+      const straight = ref[t]!;
+      if (straight === 0 || straight === Infinity) continue;
       worst = Math.max(worst, tree.dist[t]! / straight);
     }
     out[s] = worst;

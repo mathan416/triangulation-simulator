@@ -3,7 +3,8 @@
  * animation: a list of frames showing the algorithm's intermediate states.
  */
 
-import { buildGraph, graphDilation, type DilationReport, type Graph } from '../analysis/paths.ts';
+import { buildGraph, graphDilation, straightReference, type DilationReport, type Graph, type Reference } from '../analysis/paths.ts';
+import { visibilityGraph, visibilityReference } from '../analysis/visibility.ts';
 import { edgesOfTriangles, euclidean } from '../geometry/points.ts';
 import { triangleQuality } from '../analysis/quality.ts';
 import { interpolationError, terrainFunction } from '../analysis/terrain.ts';
@@ -13,6 +14,9 @@ import { constrainedDelaunay } from '../triangulation/constrained-delaunay.ts';
 import { delaunayBowyerWatson } from '../triangulation/delaunay-bowyer-watson.ts';
 import { delaunayDivideAndConquer } from '../triangulation/delaunay-divide-conquer.ts';
 import { delaunayByFlipping } from '../triangulation/edge-flip.ts';
+import { triangulate1998 } from '../triangulation/legacy1998.ts';
+import { facesOfPlanarGraph } from '../triangulation/faces.ts';
+import { edgesConflict } from '../geometry/segments.ts';
 import { earClipping } from '../triangulation/ear-clipping.ts';
 import { greedyTriangulation } from '../triangulation/greedy.ts';
 import type { DocState, Method } from './model.ts';
@@ -29,6 +33,8 @@ export interface ComputeResult {
   /** Smallest angle of any triangle, in degrees (Delaunay maximises this). */
   readonly minAngle: number | null;
   readonly graph: Graph;
+  /** Reference distances for the spanning ratio (built lazily: the visibility graph costs O(n²·k)). */
+  readonly reference: Reference;
   /** Method-specific figures shown under Measurements, e.g. the number of flips. */
   readonly notes: [string, string][];
   /** Not an error, but the result is probably not what the user expects (e.g. empty). */
@@ -42,11 +48,20 @@ export const LIMITS: Partial<Record<Method, number>> = {
   greedy: 500,
   'greedy-constrained': 500,
   'ear-clipping': 3000,
+  'delaunay-1998': 150,
+  'greedy-1998': 150,
+  'cdt-1998': 150,
+  'greedy-constrained-1998': 150,
 };
 
 export interface ComputeOptions {
   /** Measure distances in 3D over the terrain (when the document has heights). */
   readonly use3D?: boolean;
+  /**
+   * What paths along the triangulation are compared with: the visibility graph (the
+   * thesis's spanning ratio, the default) or straight lines. Identical without constraints.
+   */
+  readonly measure?: 'visibility' | 'straight';
 }
 
 export function compute(doc: DocState, options: ComputeOptions = {}): ComputeResult {
@@ -88,6 +103,19 @@ export function compute(doc: DocState, options: ComputeOptions = {}): ComputeRes
       case 'ear-clipping':
         if (points.length >= 3) ({ edges, triangles, duplicates } = earClipping(points));
         break;
+      case 'delaunay-1998':
+      case 'greedy-1998':
+      case 'cdt-1998':
+      case 'greedy-constrained-1998': {
+        const legacy = triangulate1998(points, constraints, LEGACY[method]);
+        edges = legacy.edges;
+        triangles = facesOfPlanarGraph(points, edges, 3);
+        if (method === 'cdt-1998' || method === 'greedy-constrained-1998') constrainedEdges = constraints.map(([a, b]): Edge => (a < b ? [a, b] : [b, a]));
+        const crossings = countCrossings(points, edges);
+        notes.push(['Crossing edges', crossings ? `${crossings} pair${crossings === 1 ? '' : 's'}` : 'none']);
+        notes.push(['Spanning ratio (as the 1998 program reported it)', legacy.reportedRatio === null ? 'over 150 points: skipped' : legacy.reportedRatio.toFixed(5)]);
+        break;
+      }
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -104,6 +132,7 @@ export function compute(doc: DocState, options: ComputeOptions = {}): ComputeRes
     totalLength: edges.reduce((s, [a, b]) => s + euclidean(points[a]!, points[b]!), 0),
     minAngle: triangles.length ? triangleQuality(points, triangles).worst : null,
     graph: buildGraph(points, edges, options.use3D && doc.heights ? doc.heights : undefined),
+    reference: makeReference(doc, options),
     notes: notes.concat(terrainNotes(doc, triangles)),
     warning: explainEmpty(doc, triangles.length, error),
   };
@@ -118,8 +147,46 @@ function explainEmpty(doc: DocState, triangleCount: number, error: string | null
   return null;
 }
 
+/** Reference for the spanning ratio; the visibility graph is only built (once) when first needed. */
+function makeReference(doc: DocState, options: ComputeOptions): Reference {
+  const heights = options.use3D && doc.heights ? doc.heights : undefined;
+  const straight = straightReference({ points: doc.points, heights });
+  if (options.measure === 'straight' || !doc.constraints.length) return straight;
+  let vis: Reference | null = null;
+  return {
+    kind: 'visibility',
+    distancesFrom(source: number) {
+      if (!vis) {
+        try {
+          vis = visibilityReference(visibilityGraph(doc.points, doc.constraints, heights));
+        } catch {
+          vis = straight; // invalid (crossing) constraints: fall back to straight lines
+        }
+      }
+      return vis.distancesFrom(source);
+    },
+  };
+}
+
+/** The spanning ratio over all pairs (max, mean, worst pair). */
+const LEGACY = {
+  'delaunay-1998': 'delaunay', 'greedy-1998': 'greedy', 'cdt-1998': 'cdt', 'greedy-constrained-1998': 'greedy-constrained',
+} as const;
+
+/** Pairs of edges that cross or overlap (a correct triangulation has none). */
+function countCrossings(points: readonly Point[], edges: readonly Edge[]): number {
+  let n = 0;
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const [a, b] = edges[i]!, [c, d] = edges[j]!;
+      if (edgesConflict(points, a, b, c, d)) n++;
+    }
+  }
+  return n;
+}
+
 export function dilation(result: ComputeResult): DilationReport {
-  return graphDilation(result.graph);
+  return graphDilation(result.graph, undefined, result.reference);
 }
 
 /** Interpolation error of the triangulated surface against the terrain model it was sampled from. */

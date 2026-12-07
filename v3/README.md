@@ -3,7 +3,8 @@
 A rewrite of the 1998 Carleton honours project (*Triangulation Simulator v1.0*,
 95.495, advisor Prosenjit Bose): an exact triangulation library plus an interactive
 browser app. Version 3 adds shading, terrain and a 3D view to version 2 (`../v2/`).
-See `../v1/reconstructed/` for the decompiled v1 and its bug analysis.
+Everything from 1998 (the thesis in full, the original source and manuals, and a faithful port of
+the 1998 algorithms) is in [`../v1/`](../v1/README.md).
 
 ![Rolling hills, shaded by elevation, spinning in the 3D view](../docs/images/v3-spin.gif)
 
@@ -12,7 +13,7 @@ More screenshots in the [project README](../README.md#gallery).
 Requires Node ≥ 23.6 (runs TypeScript directly).
 
     npm start         # build the app and serve it at http://localhost:5173/
-    npm test          # 81 tests, including regressions for each v1 bug
+    npm test          # 90 tests, including regressions for each v1 bug
     npm run bench     # timing + dilation comparison
     npm run typecheck
 
@@ -23,7 +24,15 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
   first point to close a loop; right-click to finish, or right-click an edge to delete it.
   Crossing constraints are refused.
 - **Shortest path tool (3):** click two points → path along edges, straight-line vs edge
-  distance and dilation. "Compute dilation" / "Show worst pair" do it for all pairs.
+  distance and the spanning ratio. "Compute spanning ratio" / "Show worst pair" do it for all pairs.
+- **Spanning ratio, as the thesis defines it:** a path along the triangulation is compared with the
+  shortest path in the *visibility graph* (every pair of points not blocked by a constraint). That
+  is the default; "Straight lines (dilation)" compares with straight-line distance instead. The two
+  are identical without constraints.
+- **The 1998 algorithms:** "Delaunay / Greedy / Constricted Delaunay / Constricted Greedy (1998
+  program)" run a faithful port of the original code, bugs included (up to 150 points). They report
+  crossing edges and the spanning ratio exactly as the 1998 program computed it; "Difference from
+  another method" shading shows where they go wrong.
 - **Methods:** Delaunay (divide & conquer, Bowyer–Watson, edge flipping), constrained Delaunay (optionally only
   inside constraint loops – polygons with holes), greedy, constrained greedy, ear clipping.
   Re-triangulates live on every change.
@@ -53,7 +62,9 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
 | `triangulation/delaunay-divide-conquer.ts` | Guibas–Stolfi with quad-edges. O(n log n); 100k points ≈ 0.9 s |
 | `triangulation/greedy.ts` | Correctly sorted, exact length ties, no duplicate edges |
 | `triangulation/ear-clipping.ts` | Either winding, rejects non-simple input, handles straight vertices |
-| `analysis/paths.ts` | Dijkstra shortest paths and all-pairs dilation (stretch factor) |
+| `analysis/paths.ts` | Dijkstra shortest paths and the spanning ratio over all pairs, against straight lines or another reference |
+| `analysis/visibility.ts` | Visibility graph, and the thesis's spanning ratio (against visibility-graph paths) |
+| `triangulation/legacy1998.ts` | The 1998 algorithms, ported faithfully (copied from `../v1/port/`) |
 | `triangulation/edge-flip.ts` | Sweep triangulation + Lawson flipping to Delaunay (any start triangulation) |
 | `analysis/voronoi.ts` | Voronoi diagram as the Delaunay dual (finite edges + rays) and clipped cells |
 | `analysis/quality.ts` | Triangle quality (smallest angle, slivers) |
@@ -61,7 +72,7 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
 | `triangulation/mesh.ts` | Directed-edge triangle mesh with O(1) adjacency and flips |
 | `triangulation/constrained-delaunay.ts` | CDT by cavity retriangulation (Anglada); even–odd interior extraction |
 | `geometry/constraints.ts` | Splits constraints at points they pass through; rejects crossings |
-| `io/v1-format.ts` | Reads v1 documents (e.g. `../v1/Triang1`), including constrained edges |
+| `io/v1-format.ts` | Reads documents saved by either 1998 build (March or final; detected automatically), including constrained edges |
 | `ui/` | Browser app (model + undo, compute + animation recording, renderer, controller) |
 
 Conventions: y axis up (as in v1's MM_LOENGLISH); all results index the caller's point array;

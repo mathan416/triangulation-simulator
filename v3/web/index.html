@@ -66,7 +66,14 @@
     <section>
       <h2>Measurements</h2>
       <dl id="stats"></dl>
-      <div class="row"><button id="dilationBtn">Compute dilation</button><button id="worstBtn">Show worst pair</button></div>
+      <label class="stack">Spanning ratio against
+        <select id="measure">
+          <option value="visibility">Visibility graph (thesis)</option>
+          <option value="straight">Straight lines (dilation)</option>
+        </select>
+      </label>
+      <p class="hint" id="measureHint"></p>
+      <div class="row"><button id="dilationBtn">Compute spanning ratio</button><button id="worstBtn">Show worst pair</button></div>
       <dl id="dilationOut"></dl>
       <dl id="pathOut"></dl>
     </section>

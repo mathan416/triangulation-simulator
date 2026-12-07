@@ -1,8 +1,13 @@
 /**
  * Reader for documents saved by Triangulation Simulator v1.0 (1998).
  *
- * Layout (MFC CArchive, little-endian), reverse-engineered from
- * CTriangDoc::Serialize @0x404416:
+ * Two layouts exist. The March 1998 build (Triang.exe, reverse-engineered from
+ * CTriangDoc::Serialize @0x404416) writes the one below. The final build (the
+ * recovered source, TriangDoc.cpp 31 March 1998) writes three header words
+ * (m_algorithm, m_nPenWidth, m_triPathMode) and stores constrained edges without the
+ * bounding rect. readV1Document detects which one a file uses.
+ *
+ * March-build layout (MFC CArchive, little-endian):
  *
  *   WORD   triangulation method, m_algorithm (doc+0xFC); the final 1998 build adds a
  *          pen-width word after it, so its files differ from this March-build format
@@ -24,8 +29,15 @@
 import type { Edge, Point } from '../geometry/types.ts';
 import { canonicalEdges } from '../geometry/points.ts';
 
+export type V1Build = 'march-1998' | 'final-1998';
+
 export interface V1Document {
-  readonly version: number;
+  /** Which 1998 build wrote the file (detected from its layout). */
+  readonly build: V1Build;
+  /** The triangulation method chosen when saved (m_algorithm: 1 Delaunay, 2 constrained Delaunay, …). */
+  readonly algorithm: number;
+  /** Pen width (final build only). */
+  readonly penWidth: number | null;
   readonly mode: 'triangulate' | 'shortest-path';
   readonly points: Point[];
   /** Triangulation edges as indices into `points`. */
@@ -38,7 +50,28 @@ export class V1FormatError extends Error {
   override name = 'V1FormatError';
 }
 
-export function readV1Document(bytes: Uint8Array): V1Document {
+/**
+ * Read a document saved by Triangulation Simulator 1.0. With `build` = 'auto' (the
+ * default) both layouts are tried and the one that accounts for the whole file is used.
+ */
+export function readV1Document(bytes: Uint8Array, build: V1Build | 'auto' = 'auto'): V1Document {
+  if (build !== 'auto') return parse(bytes, build).doc;
+  const attempts: { doc: V1Document; exact: boolean }[] = [];
+  let lastError: unknown = null;
+  for (const b of ['march-1998', 'final-1998'] as const) {
+    try {
+      attempts.push(parse(bytes, b));
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  const exact = attempts.find((a) => a.exact);
+  if (exact) return exact.doc;
+  if (attempts[0]) return attempts[0].doc;
+  throw lastError instanceof Error ? lastError : new V1FormatError('not a Triangulation Simulator 1.0 document');
+}
+
+function parse(bytes: Uint8Array, build: V1Build): { doc: V1Document; exact: boolean } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let off = 0;
   const need = (k: number) => {
@@ -58,12 +91,14 @@ export function readV1Document(bytes: Uint8Array): V1Document {
     return { x, y };
   };
   const nodeArray = (): Point[] => {
-    word(); // CNodeArray::m_nCount (an insertion counter, not reliable)
+    word(); // CNodeArray array ID / counter (not needed)
     const n = count();
+    if (n > (bytes.byteLength - off) / 16) throw new V1FormatError('node count exceeds the file');
     return Array.from({ length: n }, rawNode);
   };
 
-  const version = word();
+  const algorithm = word();
+  const penWidth = build === 'final-1998' ? word() : null;
   const modeWord = word();
   const points = nodeArray();
 
@@ -110,6 +145,7 @@ export function readV1Document(bytes: Uint8Array): V1Document {
         need(len);
         const name = new TextDecoder('latin1').decode(bytes.subarray(off, off + len));
         off += len;
+        if (name !== 'CConstrainedLink') throw new V1FormatError(`unexpected class ${JSON.stringify(name)}`);
         classes.set(mapCount++, name);
       } else if (tag & 0x8000) {
         if (!classes.has(tag & 0x7fff)) throw new V1FormatError(`unknown class index ${tag & 0x7fff}`);
@@ -117,17 +153,22 @@ export function readV1Document(bytes: Uint8Array): V1Document {
         continue; // back-reference to an object already read
       }
       mapCount++; // the object itself
-      for (let r = 0; r < 4; r++) word(); // bounding rect (unused by v1)
+      if (build === 'march-1998') for (let r = 0; r < 4; r++) word(); // bounding rect (unused)
       const e = linkEnds();
       if (e && e[0] !== e[1]) rawConstraints.push(e);
     }
   }
 
   return {
-    version,
-    mode: modeWord === 0 ? 'shortest-path' : 'triangulate',
-    points,
-    edges: canonicalEdges(rawEdges),
-    constraints: canonicalEdges(rawConstraints),
+    exact: off === bytes.byteLength,
+    doc: {
+      build,
+      algorithm,
+      penWidth,
+      mode: modeWord === 0 ? 'shortest-path' : 'triangulate',
+      points,
+      edges: canonicalEdges(rawEdges),
+      constraints: canonicalEdges(rawConstraints),
+    },
   };
 }

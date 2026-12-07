@@ -16,7 +16,7 @@ const crossings = (d: DocState, edges: readonly (readonly [number, number])[]) =
 
 test('fixture: every point-set method yields a valid triangulation', () => {
   for (const { id } of METHODS) {
-    if (id === 'none' || id === 'ear-clipping') continue;
+    if (id === 'none' || id === 'ear-clipping' || id.endsWith('-1998')) continue; // the 1998 methods keep their bugs
     const r = compute({ ...doc, method: id });
     assert.equal(r.error, null, id);
     assertTriangulation(doc.points, r);

@@ -43,7 +43,8 @@ test('Delaunay dilation stays below the known bound (< 2) on random sets', () =>
 test('reads the original v1 document "Triang1"', () => {
   const bytes = readFileSync(new URL('../../v1/Triang1', import.meta.url));
   const doc = readV1Document(bytes);
-  assert.equal(doc.version, 2);
+  assert.equal(doc.build, 'march-1998');
+  assert.equal(doc.algorithm, 2); // Constricted Delaunay, with no constraints
   assert.equal(doc.mode, 'triangulate');
   assert.deepEqual(doc.points, [{ x: 266, y: -191 }, { x: 346, y: -466 }, { x: 654, y: -474 }, { x: 734, y: -226 }]);
   assert.deepEqual(doc.edges, [[0, 1], [0, 3], [1, 2], [1, 3], [2, 3]]);
@@ -70,4 +71,29 @@ test('v1 reader: constrained links in MFC object format', () => {
   ]);
   const doc = readV1Document(bytes);
   assert.deepEqual(doc.constraints, [[0, 1], [1, 2]]);
+});
+
+test('v1 reader: files saved by the final 1998 build (three header words, no rect)', () => {
+  // Built byte for byte from CTriangDoc::Serialize / CNodeArray::Serialize / CLink::Serialize
+  // in the recovered source (TriangDoc.cpp, 31 March 1998).
+  const w = (v: number) => [v & 0xff, v >> 8];
+  const d = (v: number) => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff];
+  const node = (x: number, y: number, id: number) => [...d(0x4109e8), ...d(x), ...d(y), ...d(id)];
+  const arr = (...nodes: number[][]) => [...w(0), ...w(nodes.length), ...nodes.flat()];
+  const A = node(0, 0, 0), B = node(100, 0, 1), C = node(50, -80, 2), D = node(50, 80, 3);
+  const name = [...'CConstrainedLink'].map((c) => c.charCodeAt(0));
+  const bytes = Uint8Array.from([
+    ...w(2), ...w(2), ...w(1),                   // m_algorithm, m_nPenWidth, m_triPathMode
+    ...arr(A, B, C, D),                          // m_CTDNodes
+    ...w(2), ...arr(A, C), ...arr(B, C),         // two edges
+    ...w(1), ...w(0xffff), ...w(1), ...w(name.length), ...name, ...arr(A, B), // one constraint, no rect
+  ]);
+  const doc = readV1Document(bytes);
+  assert.equal(doc.build, 'final-1998');
+  assert.equal(doc.penWidth, 2);
+  assert.equal(doc.points.length, 4);
+  assert.deepEqual(doc.edges, [[0, 2], [1, 2]]);
+  assert.deepEqual(doc.constraints, [[0, 1]]);
+  // The March reading of the same bytes does not account for the whole file.
+  assert.throws(() => readV1Document(bytes, 'march-1998'));
 });

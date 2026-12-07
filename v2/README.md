@@ -2,7 +2,8 @@
 
 A rewrite of the 1998 Carleton honours project (*Triangulation Simulator v1.0*,
 95.495, advisor Prosenjit Bose): an exact triangulation library plus an interactive
-browser app. See `../v1/reconstructed/` for the decompiled v1 and its bug analysis.
+browser app. Everything from 1998 (the thesis, the original source and manuals) is in [`../v1/`](../v1/README.md);
+v3 (`../v3/`) is the current version.
 
 ![The app showing a worst-case dilation pair](../docs/images/worst-pair-dilation.png)
 

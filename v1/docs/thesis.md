@@ -591,6 +591,9 @@ With this project comes three disks:
   the time. Later work showed Delaunay triangulations can exceed it (Bose, Devroye, Löffler, Snoeyink
   and Verma, *Almost all Delaunay triangulations have stretch factor greater than π/2*, 2011); the best
   known upper bound is just under 1.998 (Xia, 2013).
+- **The guides.** The software documentation (`soft.doc`) and programming documentation (`prog.doc`)
+  listed under Disk 2 are in [`software-documentation.md`](software-documentation.md) and
+  [`programming-documentation.md`](programming-documentation.md).
 - **The software.** The recovered `Triang.exe` (`../Triang.exe`) is dated 4 March 1998, an earlier build
   than the one used for the results. The final source (dated up to 31 March 1998) and both manuals were
   later found on a diskette labelled Disk 2, which held the documentation and source together; they

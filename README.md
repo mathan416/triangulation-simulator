@@ -69,11 +69,14 @@ triangles where two methods disagree. Height error on smooth terrains, 300 rando
 
 ## Measuring like the thesis
 
-v2 and v3 report *dilation*: the path along edges divided by the **straight-line** distance. With no
-constraints that is exactly the thesis's spanning ratio, because the visibility graph is then the
-complete graph. With constraints the thesis divides by the shortest path in the **visibility graph**
-instead, which also has to go around the constraints, so v2/v3 report higher values next to
-constraints than the thesis would.
+The thesis divides the shortest path along the triangulation by the shortest path in the
+**visibility graph** (every pair of points not blocked by a constraint). v3 measures it that way by
+default, and can also compare with **straight-line** distance (the modern *dilation*), which is what
+v2 reports. The two agree when there are no constraints; next to constraints dilation is higher,
+because a path that must go around a constraint is compared with a straight line through it.
+
+v3 can also run the 1998 algorithms themselves, ported faithfully with their bugs, to compare the
+original program's triangulations and reported spanning ratios with correct ones.
 
 ## Running the app
 

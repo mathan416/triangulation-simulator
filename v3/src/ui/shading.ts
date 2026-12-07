@@ -8,7 +8,7 @@
  * coloured; every encoding has a legend.
  */
 
-import { dijkstra, vertexDilation, vertexDistance } from '../analysis/paths.ts';
+import { dijkstra, vertexDilation } from '../analysis/paths.ts';
 import { triangleQuality } from '../analysis/quality.ts';
 import { contourLevels, contourSegments, hillshade, triangleNormal, type ContourSegment } from '../analysis/terrain.ts';
 import { voronoiCells } from '../analysis/voronoi.ts';
@@ -22,8 +22,8 @@ export type ShadeMode = 'none' | 'quality' | 'stretch-from' | 'vertex-stretch' |
 export const SHADE_MODES: { id: ShadeMode; label: string }[] = [
   { id: 'none', label: 'Nothing' },
   { id: 'quality', label: 'Triangle quality (smallest angle)' },
-  { id: 'stretch-from', label: 'Stretch from a point' },
-  { id: 'vertex-stretch', label: 'Worst stretch per point (Voronoi cells)' },
+  { id: 'stretch-from', label: 'Spanning ratio from a point' },
+  { id: 'vertex-stretch', label: 'Worst spanning ratio per point (Voronoi cells)' },
   { id: 'difference', label: 'Difference from another method' },
   { id: 'elevation', label: 'Elevation (terrain)' },
 ];
@@ -50,6 +50,8 @@ export interface Shading {
   readonly cells: { poly: Point[]; color: string }[] | null;
   /** Extra edges to draw (dashed), e.g. edges only in the compared method. */
   readonly extraEdges: { edges: Edge[]; color: string } | null;
+  /** Edges of the current result to emphasise (solid), e.g. edges only in this method. */
+  readonly ownEdges?: { edges: Edge[]; color: string } | null;
   readonly legend: Legend | null;
 }
 
@@ -96,7 +98,8 @@ export function computeShading(ctx: ShadingContext): Shading {
         return { ...NO_SHADING, legend: { title: 'Stretch from a point', note: 'Pick a start point with the Shortest path tool.' } };
       }
       const tree = dijkstra(result.graph, s);
-      const value = P.map((_, v) => (v === s ? 1 : tree.dist[v]! / Math.max(vertexDistance(result.graph, s, v), 1e-12)));
+      const ref = result.reference.distancesFrom(s);
+      const value = P.map((_, v) => (v === s ? 1 : tree.dist[v]! / Math.max(ref[v]!, 1e-12)));
       const finite = value.filter((v) => Number.isFinite(v));
       const hi = Math.max(1.05, ...finite);
       const fill = tris.map((t) => {
@@ -109,7 +112,7 @@ export function computeShading(ctx: ShadingContext): Shading {
         ...NO_SHADING,
         triangleFill: fill,
         legend: {
-          title: `Stretch from point ${s}${ctx.use3D ? ' (3D distances)' : ''}`,
+          title: `Spanning ratio from point ${s}${against(ctx)}${ctx.use3D ? ', 3D distances' : ''}`,
           ramp: { colors: BLUE, from: '1.00', to: hi.toFixed(2) },
           swatches: unreachable ? [{ color: NOT_CONNECTED, label: 'not connected' }] : undefined,
           note: 'triangle colour = mean of its corners',
@@ -122,7 +125,7 @@ export function computeShading(ctx: ShadingContext): Shading {
         return { ...NO_SHADING, legend: { title: 'Worst stretch per point', note: `Limited to ${VERTEX_STRETCH_LIMIT} points (one shortest-path search per point).` } };
       }
       if (!result.edges.length) return { ...NO_SHADING, legend: { title: 'Worst stretch per point', note: 'No edges.' } };
-      const per = vertexDilation(result.graph);
+      const per = vertexDilation(result.graph, result.reference);
       const values = [...per].filter((v) => v > 0);
       const finite = values.filter((v) => Number.isFinite(v));
       const hi = Math.max(1.05, ...finite);
@@ -137,7 +140,7 @@ export function computeShading(ctx: ShadingContext): Shading {
         ...NO_SHADING,
         cells: colored,
         legend: {
-          title: `Worst stretch from each point${ctx.use3D ? ' (3D)' : ''}`,
+          title: `Worst spanning ratio from each point${against(ctx)}${ctx.use3D ? ', 3D' : ''}`,
           ramp: { colors: BLUE, from: '1.00', to: hi.toFixed(2) },
           swatches: finite.length < values.length ? [{ color: NOT_CONNECTED, label: 'not connected to every point' }] : undefined,
           note: 'each point’s Voronoi cell',
@@ -153,20 +156,25 @@ export function computeShading(ctx: ShadingContext): Shading {
       const key = (t: Triangle) => [...t].sort((a, b) => a - b).join(',');
       const theirs = new Set(other.triangles.map(key));
       const mine = new Set(result.edges.map(([a, b]) => `${a},${b}`));
+      const theirEdges = new Set(other.edges.map(([a, b]) => `${a},${b}`));
       const fill = tris.map((t) => (theirs.has(key(t)) ? null : CATEGORICAL.second));
       const extra = other.edges.filter(([a, b]) => !mine.has(`${a},${b}`));
+      const own = result.edges.filter(([a, b]) => !theirEdges.has(`${a},${b}`));
       const differing = fill.filter((f) => f !== null).length;
+      const mineTris = new Set(tris.map(key));
+      const missing = other.triangles.filter((t) => !mineTris.has(key(t))).length;
       return {
         ...NO_SHADING,
         triangleFill: fill,
         extraEdges: { edges: extra, color: CATEGORICAL.first },
+        ownEdges: { edges: own, color: CATEGORICAL.second },
         legend: {
           title: `${thisName} vs ${otherName}`,
           swatches: [
-            { color: CATEGORICAL.second, label: `triangles only in ${short(thisName)}` },
+            { color: CATEGORICAL.second, label: `triangles and edges only in ${short(thisName)}` },
             { color: CATEGORICAL.first, label: `edges only in ${short(otherName)}`, dashed: true },
           ],
-          note: `${differing} of ${tris.length} triangles differ`,
+          note: `${differing} of ${tris.length} triangles not in ${short(otherName)}; ${missing} of its ${other.triangles.length} missing here`,
         },
       };
     }
@@ -196,6 +204,11 @@ export function computeContours(doc: DocState, triangles: readonly Triangle[]): 
   if (!h || !triangles.length) return null;
   const { interval, levels } = contourLevels(Math.min(...h), Math.max(...h), 14);
   return { segments: contourSegments(doc.points, h, triangles, levels), interval };
+}
+
+/** Legend suffix saying what the ratio is measured against (only differs with constraints). */
+function against(ctx: ShadingContext): string {
+  return ctx.result.reference.kind === 'visibility' ? ' (vs visibility graph)' : ctx.doc.constraints.length ? ' (vs straight lines)' : '';
 }
 
 function label(mode: ShadeMode): string {

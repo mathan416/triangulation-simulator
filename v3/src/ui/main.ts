@@ -50,6 +50,8 @@ let shadeMode: ShadeMode = 'none';
 let compareWith: Method = 'greedy';
 let showContours = false;
 let use3D = false;
+/** Spanning ratio against the visibility graph (thesis definition) or straight lines. */
+let measure: 'visibility' | 'straight' = 'visibility';
 let view3D = false;
 const cam3d = new Camera3D();
 /** Point under the cursor while choosing a path's end (live preview). */
@@ -58,7 +60,7 @@ let pathHover: number | null = null;
 let sourceTree: ShortestPathTree | null = null;
 const PATH_SNAP = 40;
 /** Methods whose result always contains the constrained edges. */
-const CONSTRAINT_AWARE = new Set<Method>(['cdt', 'greedy-constrained']);
+const CONSTRAINT_AWARE = new Set<Method>(['cdt', 'greedy-constrained', 'cdt-1998', 'greedy-constrained-1998']);
 let showVoronoi = false;
 let chainStart: number | null = null;
 let pathTarget: number | null = null;
@@ -79,7 +81,7 @@ function commit(next: DocState, opts: { coalesce?: boolean; record?: boolean } =
 }
 
 function recompute(): void {
-  result = compute(doc, { use3D });
+  result = compute(doc, { use3D, measure });
   ov.hoverTriangle = null;
   sourceTree = null;
   refreshVoronoi();
@@ -131,8 +133,9 @@ function refreshPath(): void {
     out.innerHTML = tool === 'path' ? `<dt>From</dt><dd>point ${s}</dd><dt>To</dt><dd>hover / click a point…</dd>` : '';
     return;
   }
-  const r = pathFromTree(result.graph, sourceTree, t);
+  const r = pathFromTree(result.graph, sourceTree, t, result.reference);
   const reachable = r.graphDistance < Infinity;
+  const viaVis = result.reference.kind === 'visibility' && Math.abs(r.referenceDistance - r.straightDistance) > 1e-9;
   ov.path = r.path;
   ov.pathPreview = pathTarget === null;
   ov.unreachable = reachable ? null : t;
@@ -140,14 +143,16 @@ function refreshPath(): void {
     at: t,
     bad: !reachable,
     lines: reachable
-      ? [`${s} → ${t}: ${r.path.length - 1} edge${r.path.length === 2 ? '' : 's'}`, `along edges ${r.graphDistance.toFixed(1)}`, `straight ${r.straightDistance.toFixed(1)}`, `dilation ${r.dilation.toFixed(3)}`]
+      ? [`${s} → ${t}: ${r.path.length - 1} edge${r.path.length === 2 ? '' : 's'}`, `along edges ${r.graphDistance.toFixed(1)}`, `straight ${r.straightDistance.toFixed(1)}`,
+        ...(viaVis ? [`visibility path ${r.referenceDistance.toFixed(1)}`] : []), `spanning ratio ${r.dilation.toFixed(3)}`]
       : [`${s} → ${t}: not connected`, result.edges.length ? 'no path along edges' : 'no edges – choose a triangulation'],
   };
   out.innerHTML =
     `<dt>Path</dt><dd>${s} → ${t}${ov.pathPreview ? ' (preview)' : ''}</dd>` +
     `<dt>Straight line</dt><dd>${r.straightDistance.toFixed(2)}</dd>` +
     `<dt>Using edges</dt><dd class="${reachable ? '' : 'bad'}">${reachable ? r.graphDistance.toFixed(2) : 'not connected'}</dd>` +
-    `<dt>Dilation</dt><dd class="${reachable ? '' : 'bad'}">${reachable ? r.dilation.toFixed(4) : '∞'}</dd>`;
+    (viaVis ? `<dt>Visibility path</dt><dd>${r.referenceDistance.toFixed(2)}</dd>` : '') +
+    `<dt>Spanning ratio</dt><dd class="${reachable ? '' : 'bad'}">${reachable ? r.dilation.toFixed(4) : '∞'}</dd>`;
 }
 
 function refreshUi(): void {
@@ -203,24 +208,32 @@ function refreshUi(): void {
   const dOut = $('dilationOut');
   if (dil) {
     dOut.innerHTML =
-      `<dt>Max dilation</dt><dd class="${dil.max === Infinity ? 'bad' : ''}">${dil.max === Infinity ? '∞ (disconnected)' : dil.max.toFixed(4)}</dd>` +
-      `<dt>Mean dilation</dt><dd>${dil.mean.toFixed(4)}</dd>` +
+      `<dt>Spanning ratio</dt><dd class="${dil.max === Infinity ? 'bad' : ''}">${dil.max === Infinity ? '∞ (disconnected)' : dil.max.toFixed(4)}</dd>` +
+      `<dt>Mean over pairs</dt><dd>${dil.mean.toFixed(4)}</dd>` +
       (dil.worstPair ? `<dt>Worst pair</dt><dd>${dil.worstPair[0]} – ${dil.worstPair[1]}</dd>` : '');
   } else {
-    dOut.innerHTML = result.edges.length ? `<dt>Dilation</dt><dd>press “Compute dilation”</dd>` : '';
+    dOut.innerHTML = result.edges.length ? `<dt>Spanning ratio</dt><dd>press “Compute spanning ratio”</dd>` : '';
   }
   ov.worstPair = showWorst && dil?.worstPair ? dil.worstPair : null;
   ov.worstPath = [];
   ov.worstLabel = null;
   if (ov.worstPair) {
     const [a, b] = ov.worstPair;
-    const r = pathFromTree(result.graph, dijkstra(result.graph, a), b);
+    const r = pathFromTree(result.graph, dijkstra(result.graph, a), b, result.reference);
+    const viaVis = result.reference.kind === 'visibility' && Math.abs(r.referenceDistance - r.straightDistance) > 1e-9;
     ov.worstPath = r.path;
     ov.worstLabel = r.graphDistance < Infinity
-      ? [`worst pair ${a} – ${b}`, `along edges ${r.graphDistance.toFixed(1)}`, `straight ${r.straightDistance.toFixed(1)}`, `dilation ${r.dilation.toFixed(3)}`]
-      : [`worst pair ${a} – ${b}`, 'not connected (dilation ∞)'];
+      ? [`worst pair ${a} – ${b}`, `along edges ${r.graphDistance.toFixed(1)}`, `straight ${r.straightDistance.toFixed(1)}`,
+        ...(viaVis ? [`visibility path ${r.referenceDistance.toFixed(1)}`] : []), `spanning ratio ${r.dilation.toFixed(3)}`]
+      : [`worst pair ${a} – ${b}`, 'not connected (ratio ∞)'];
   }
   $('worstBtn').textContent = showWorst ? 'Hide worst pair' : 'Show worst pair';
+  $<HTMLSelectElement>('measure').value = measure;
+  $('measureHint').textContent = doc.constraints.length
+    ? measure === 'visibility'
+      ? 'Paths are compared with the shortest route that avoids the constraints (the thesis’s definition).'
+      : 'Paths are compared with straight lines, even through constraints (modern “dilation”).'
+    : 'With no constraints both definitions are the same.';
 
   const msg = animationSupport(doc);
   const animMsg = $('animMsg');
@@ -287,6 +300,7 @@ function scene3D(): Scene3D {
   }
   const lines: Scene3D['lines'][number][] = [];
   if (ov.shading?.extraEdges) lines.push({ edges: ov.shading.extraEdges.edges, color: ov.shading.extraEdges.color, width: 2, dashed: true });
+  if (ov.shading?.ownEdges) lines.push({ edges: ov.shading.ownEdges.edges, color: ov.shading.ownEdges.color, width: 2.5 });
   lines.push({ edges: doc.constraints, color: '#1f8a4c', width: 3 });
   const asEdges = (path: readonly number[]) => path.slice(1).map((v, k): [number, number] => [path[k]!, v]);
   if (ov.worstPair && ov.worstPath.length > 1) lines.push({ edges: asEdges(ov.worstPath), color: '#8e44ad', width: 4 });
@@ -688,7 +702,7 @@ $<HTMLInputElement>('animSlider').addEventListener('input', (e) => {
 
 $('dilationBtn').addEventListener('click', () => {
   if (!result.edges.length) return;
-  $('dilationOut').innerHTML = '<dt>Dilation</dt><dd>computing…</dd>';
+  $('dilationOut').innerHTML = '<dt>Spanning ratio</dt><dd>computing…</dd>';
   setTimeout(() => { dil = dilation(result); refreshUi(); redraw(); }, 10);
 });
 $('worstBtn').addEventListener('click', () => {
@@ -739,6 +753,10 @@ const refreshAll = () => { refreshShading(); refreshUi(); redraw(); };
 shadeSelect.addEventListener('change', () => { shadeMode = shadeSelect.value as ShadeMode; refreshAll(); });
 compareSelect.addEventListener('change', () => { compareWith = compareSelect.value as Method; refreshAll(); });
 $<HTMLInputElement>('showContours').addEventListener('change', (e) => { showContours = (e.target as HTMLInputElement).checked; refreshAll(); });
+$<HTMLSelectElement>('measure').addEventListener('change', (e) => {
+  measure = (e.target as HTMLSelectElement).value as 'visibility' | 'straight';
+  recompute();
+});
 $<HTMLInputElement>('use3D').addEventListener('change', (e) => { use3D = (e.target as HTMLInputElement).checked; recompute(); });
 $('terrainApply').addEventListener('click', () => {
   if (!doc.points.length) return flash('Add some points first (or generate “Terrain”).', true);

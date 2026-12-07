@@ -231,6 +231,13 @@ export function draw(
     }
   }
 
+  // Edges that only this method has (difference shading)
+  if (ov.shading?.ownEdges && !frame && ov.shading.ownEdges.edges.length) {
+    ctx.strokeStyle = ov.shading.ownEdges.color;
+    ctx.lineWidth = 2.5;
+    strokeEdges(ctx, S, ov.shading.ownEdges.edges);
+  }
+
   // Edges that only the compared method has (difference shading)
   if (ov.shading?.extraEdges && !frame) {
     ctx.strokeStyle = ov.shading.extraEdges.color;

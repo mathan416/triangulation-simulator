@@ -9,7 +9,11 @@ export type Method =
   | 'cdt'
   | 'greedy'
   | 'greedy-constrained'
-  | 'ear-clipping';
+  | 'ear-clipping'
+  | 'delaunay-1998'
+  | 'greedy-1998'
+  | 'cdt-1998'
+  | 'greedy-constrained-1998';
 
 export const METHODS: { id: Method; label: string; hint: string }[] = [
   { id: 'delaunay-dc', label: 'Delaunay — divide & conquer', hint: 'Guibas–Stolfi, O(n log n); animate to watch the merges' },
@@ -19,6 +23,10 @@ export const METHODS: { id: Method; label: string; hint: string }[] = [
   { id: 'greedy', label: 'Greedy', hint: 'Shortest non-crossing edges first, O(n³)' },
   { id: 'greedy-constrained', label: 'Constrained Greedy', hint: 'Greedy that keeps every constraint' },
   { id: 'ear-clipping', label: 'Ear clipping (polygon)', hint: 'Points in click order form the polygon (v1 "Otectomy")' },
+  { id: 'delaunay-1998', label: 'Delaunay (1998 program)', hint: 'Your 1998 O(n⁴) algorithm, bugs included: integer circle test, so edges can be crossed or missing' },
+  { id: 'greedy-1998', label: 'Greedy (1998 program)', hint: 'Your 1998 greedy triangulation (quicksort version), as written' },
+  { id: 'cdt-1998', label: 'Constricted Delaunay (1998 program)', hint: 'Your 1998 constrained Delaunay: remove crossing edges, refill each side (thesis Fig. 2.1)' },
+  { id: 'greedy-constrained-1998', label: 'Constricted Greedy (1998 program)', hint: 'Your 1998 constrained greedy, as written' },
   { id: 'none', label: 'None', hint: 'Points and constraints only' },
 ];
 

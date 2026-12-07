@@ -55,7 +55,7 @@ export function parseDocument(bytes: Uint8Array): { doc: DocState; note: string 
   const v1 = readV1Document(bytes);
   return {
     doc: { points: v1.points, constraints: v1.constraints, method: v1.constraints.length ? 'cdt' : 'delaunay-dc', insideOnly: false, heights: null, terrain: null },
-    note: `Imported a v1 (1998) document: ${v1.points.length} points, ${v1.edges.length} saved edges, ${v1.constraints.length} constraints. Re-triangulated with v2.`,
+    note: `Imported a 1998 document (${v1.build === 'final-1998' ? 'final build' : 'March build'}): ${v1.points.length} points, ${v1.edges.length} saved edges, ${v1.constraints.length} constraints. Re-triangulated with v3.`,
   };
 }
 
