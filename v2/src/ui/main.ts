@@ -322,6 +322,12 @@ canvas.addEventListener('pointerdown', (e) => {
     drag = { kind: 'pan', x: sx, y: sy };
     return;
   }
+  // Any editing or path click leaves the animation and returns to the live result.
+  if (anim.frames.length) {
+    stopAnimation();
+    refreshUi();
+    redraw();
+  }
   const hit = pointAt(sx, sy);
   const right = e.button === 2;
 
@@ -444,6 +450,7 @@ function endChain(): void {
 function setTool(t: Tool): void {
   tool = t;
   endChain();
+  if (anim.frames.length) stopAnimation();
   if (t !== 'path') {
     ov.pathSource = null;
     pathTarget = null;
