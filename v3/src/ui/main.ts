@@ -10,8 +10,9 @@ import {
   type DocState, type Generator, type Method,
 } from './model.ts';
 import { Camera, draw, drawLegend, toSvg, triangleAt, type Overlay } from './render.ts';
-import { computeContours, computeShading, SHADE_MODES, type ShadeMode } from './shading.ts';
-import { Camera3D, draw3D } from './view3d.ts';
+import { computeContours, computeShading, ORANGE, rampColor, SHADE_MODES, type ShadeMode } from './shading.ts';
+import { Camera3D, DEFAULT_PITCH, draw3D, ease, type Scene3D } from './view3d.ts';
+import { facesOfPlanarGraph } from '../triangulation/faces.ts';
 import { TERRAINS, type TerrainKind } from '../analysis/terrain.ts';
 
 type Tool = 'point' | 'constraint' | 'path';
@@ -173,8 +174,10 @@ function refreshUi(): void {
   $<HTMLInputElement>('use3D').disabled = !doc.heights;
   $<HTMLButtonElement>('terrainRemove').disabled = !doc.heights;
   $('view3d').textContent = view3D ? 'Back to 2D' : '3D view';
+  $('spin3d').textContent = spinning ? 'Stop spin' : 'Spin';
+  $<HTMLButtonElement>('spin3d').disabled = !view3D;
   $('terrainHint').textContent = view3D
-    ? 'Drag to orbit, scroll to zoom. Editing tools work in the 2D view.'
+    ? 'Drag to orbit, scroll to zoom, Play to build the surface step by step. Editing tools work in the 2D view.'
     : doc.heights
       ? `${doc.terrain ? TERRAINS.find((t) => t.id === doc.terrain!.kind)!.label : 'Imported heights'}: ${doc.heights.length ? `${Math.min(...doc.heights).toFixed(0)}–${Math.max(...doc.heights).toFixed(0)}` : 'no points'}.`
       : 'No heights: pick a terrain and press “Add heights”, or generate “Terrain”.';
@@ -245,12 +248,102 @@ function redraw(): void {
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (view3D) {
-      draw3D(ctx, cam3d, doc, result, ov.frame ? null : ov.shading?.triangleFill ?? null, ov.path);
-      if (ov.shading?.legend) drawLegend(ctx, cam3d, ov.shading.legend);
+      draw3D(ctx, cam3d, doc, scene3D());
+      if (ov.shading?.legend && !ov.frame) drawLegend(ctx, cam3d, ov.shading.legend);
     } else {
       draw(ctx, cam, doc, result, ov);
     }
   });
+}
+
+// ---------------------------------------------------------------------------
+// 3D scene, transitions and spin
+// ---------------------------------------------------------------------------
+
+const FRAME_COLORS = { removed: '#e05555', added: '#3fae6a', ear: '#3d8fd6' } as const;
+const frameTriangles = new WeakMap<Frame, Triangle[]>();
+const triKey = (t: readonly number[]) => [...t].sort((a, b) => a - b).join(',');
+
+/** What the 3D view shows: the live result (with shading) or the current animation frame, built up on the surface. */
+function scene3D(): Scene3D {
+  const f = ov.frame;
+  if (f) {
+    let tris = frameTriangles.get(f);
+    if (!tris) {
+      tris = facesOfPlanarGraph(doc.points, f.edges.slice(0, f.edgeCount ?? f.edges.length), 3);
+      frameTriangles.set(f, tris);
+    }
+    const role = new Map((f.fills ?? []).map((x) => [triKey(x.tri), FRAME_COLORS[x.role]]));
+    const lines: Scene3D['lines'][number][] = [{ edges: doc.constraints, color: '#1f8a4c', width: 3 }];
+    if (f.candidate) {
+      lines.push({ edges: [f.candidate.edge], color: f.candidate.accepted ? '#27ae60' : '#d64541', width: 4, dashed: !f.candidate.accepted });
+    }
+    const faded = f.inserted ? new Set(doc.points.map((_, i) => i).filter((i) => !f.inserted!.has(i))) : null;
+    // With heights, the surface being built wears the elevation colours; the step's highlights go on top.
+    const h = doc.heights;
+    const lo = h ? Math.min(...h) : 0, hi = h ? Math.max(...h) : 1;
+    const base = (t: Triangle) => (h && hi > lo ? rampColor(ORANGE, ((h[t[0]]! + h[t[1]]! + h[t[2]]!) / 3 - lo) / (hi - lo)) : null);
+    return { triangles: tris, fills: tris.map((t) => role.get(triKey(t)) ?? base(t)), lines, focus: f.focus ?? null, faded };
+  }
+  const lines: Scene3D['lines'][number][] = [];
+  if (ov.shading?.extraEdges) lines.push({ edges: ov.shading.extraEdges.edges, color: ov.shading.extraEdges.color, width: 2, dashed: true });
+  lines.push({ edges: doc.constraints, color: '#1f8a4c', width: 3 });
+  const asEdges = (path: readonly number[]) => path.slice(1).map((v, k): [number, number] => [path[k]!, v]);
+  if (ov.worstPair && ov.worstPath.length > 1) lines.push({ edges: asEdges(ov.worstPath), color: '#8e44ad', width: 4 });
+  if (ov.path.length > 1) lines.push({ edges: asEdges(ov.path), color: '#c2255c', width: 4 });
+  return { triangles: result.triangles, fills: ov.shading?.triangleFill ?? null, lines };
+}
+
+let transition = 0;
+let saved3D = { yaw: -35, pitch: DEFAULT_PITCH };
+
+/** Animate into 3D (the map tilts and the terrain rises) or back down to the flat 2D map. */
+function setView3D(on: boolean): void {
+  cancelAnimationFrame(transition);
+  const from = { rise: cam3d.rise, pitch: cam3d.pitch, yaw: cam3d.yaw };
+  if (on) {
+    if (!view3D) Object.assign(cam3d, { rise: 0, pitch: 0, yaw: 0 }), Object.assign(from, { rise: 0, pitch: 0, yaw: 0 });
+    view3D = true;
+    endChain();
+  } else {
+    saved3D = { yaw: cam3d.yaw, pitch: cam3d.pitch };
+  }
+  const to = on ? { rise: 1, ...saved3D } : { rise: 0, pitch: 0, yaw: 0 };
+  const start = performance.now(), duration = 900;
+  const step = (now: number) => {
+    const k = ease(Math.min(1, (now - start) / duration));
+    cam3d.rise = from.rise + (to.rise - from.rise) * k;
+    cam3d.pitch = from.pitch + (to.pitch - from.pitch) * k;
+    cam3d.yaw = from.yaw + (to.yaw - from.yaw) * k;
+    redraw();
+    if (k < 1) transition = requestAnimationFrame(step);
+    else if (!on) {
+      view3D = false;
+      spinning = false;
+      refreshUi();
+      redraw();
+    }
+  };
+  transition = requestAnimationFrame(step);
+  refreshAll();
+}
+
+let spinning = false;
+let spinLast = 0;
+function spinLoop(now: number): void {
+  if (!spinning || !view3D) return;
+  if (drag?.kind !== 'orbit') cam3d.yaw = (cam3d.yaw - ((now - spinLast) / 1000) * 20) % 360;
+  spinLast = now;
+  redraw();
+  requestAnimationFrame(spinLoop);
+}
+function toggleSpin(): void {
+  spinning = !spinning && view3D;
+  if (spinning) {
+    spinLast = performance.now();
+    requestAnimationFrame(spinLoop);
+  }
+  refreshUi();
 }
 
 // ---------------------------------------------------------------------------
@@ -657,17 +750,11 @@ $('terrainApply').addEventListener('click', () => {
 $('terrainRemove').addEventListener('click', () => {
   if (shadeMode === 'elevation') shadeMode = 'none';
   showContours = false;
-  view3D = false;
+  if (view3D) setView3D(false);
   commit(removeTerrain(doc));
 });
-$('view3d').addEventListener('click', () => {
-  view3D = !view3D;
-  if (view3D) {
-    stopAnimation();
-    endChain();
-  }
-  refreshAll();
-});
+$('view3d').addEventListener('click', () => setView3D(!view3D));
+$('spin3d').addEventListener('click', toggleSpin);
 $<HTMLInputElement>('exaggeration').addEventListener('input', (e) => { cam3d.exaggeration = Number((e.target as HTMLInputElement).value); redraw(); });
 $('fit').addEventListener('click', () => { cam.fit(doc.points); redraw(); });
 $<HTMLInputElement>('showCircles').addEventListener('change', (e) => { ov.showCircumcircle = (e.target as HTMLInputElement).checked; redraw(); });

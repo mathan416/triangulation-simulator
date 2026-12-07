@@ -37,6 +37,9 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
 - **Terrain** (v3): add heights from a model (hills, ridge, volcano, plane) or generate “Terrain”;
   hill-shading, contour lines, a **3D view** (drag to orbit, vertical exaggeration), height error
   against the model, and shortest paths / stretch measured over the surface in 3D.
+- **Animated 3D:** entering 3D tilts the map and raises the terrain (and lowers it again on the way
+  back); **Spin** turns it like a turntable; and every algorithm animation also plays in 3D, building
+  the surface step by step (cavities, flips, merges, ears) on the elevation colours.
 - Hover a triangle to see its circumcircle. Wheel to zoom, Space/Alt/middle-drag to pan, F to fit.
 - Generators (random, clustered, grid, circle, polygon), undo/redo (⌘Z / ⇧⌘Z), autosave,
   open JSON **or v1 (1998) files**, save JSON, export SVG/PNG.
