@@ -8,6 +8,23 @@ ear clipping ("Otectomy"), with constrained variants — and for measuring how w
 triangulation approximates straight-line distance (shortest paths along edges vs. Euclidean
 distance, i.e. its dilation / stretch factor).
 
+![Constrained Delaunay triangulation with its worst-case pair highlighted](docs/images/worst-pair-dilation.png)
+
+*Constrained Delaunay triangulation of 60 points with seven constrained edges (green). The worst
+pair, 24 and 56, are only 55 units apart, but a constraint between them forces the shortest
+path along edges (purple) round its end: 294 units, a dilation of 5.34.*
+
+## Gallery
+
+| | |
+|---|---|
+| ![Voronoi diagram overlaid on the Delaunay triangulation](docs/images/voronoi.png) | ![Edge flipping: an illegal edge and its circumcircle](docs/images/edge-flip.png) |
+| **Voronoi diagram** (dashed) — the dual of the Delaunay triangulation: one Voronoi edge per Delaunay edge, one vertex per triangle's circumcentre. | **Edge flipping (Lawson).** A left-to-right sweep leaves long, thin triangles; the dashed red edge is illegal because the circled point lies inside the circumcircle, so it is flipped. |
+| ![Divide and conquer: merging two halves](docs/images/divide-and-conquer.png) | ![Bowyer–Watson: the cavity of a new point](docs/images/bowyer-watson.png) |
+| **Divide and conquer (Guibas–Stolfi).** Both halves are already triangulated; the merge zips them together from the lower tangent upwards, one cross edge (green) at a time. | **Bowyer–Watson.** Inserting the circled point removes every triangle whose circumcircle contains it (red) and reconnects the cavity to the point. Faded points are still to come. |
+| ![Constrained Delaunay triangulation of a polygon with a hole](docs/images/constrained-delaunay-hole.png) | |
+| **Constrained Delaunay, inside only.** Two constraint loops (green) give a polygon with a hole; only the region between them is triangulated. | |
+
 ## Layout
 
 | Path | What |

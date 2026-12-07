@@ -4,6 +4,10 @@ A rewrite of the 1998 Carleton honours project (*Triangulation Simulator v1.0*,
 95.495, advisor Prosenjit Bose): an exact triangulation library plus an interactive
 browser app. See `../reconstructed/` for the decompiled v1 and its bug analysis.
 
+![The app showing a worst-case dilation pair](../docs/images/worst-pair-dilation.png)
+
+More screenshots in the [project README](../README.md#gallery).
+
 Requires Node ≥ 23.6 (runs TypeScript directly).
 
     npm start         # build the app and serve it at http://localhost:5173/
