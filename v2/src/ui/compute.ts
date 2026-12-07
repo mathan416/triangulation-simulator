@@ -371,7 +371,18 @@ export function recordFrames(doc: DocState): Frame[] {
           });
         },
       });
-      if (doc.insideOnly) frames.push({ edges: result.edges, caption: 'Remove triangles outside the constraint loops' });
+      if (doc.insideOnly) {
+        const kept = new Set(result.triangles.map(triKey));
+        const outside = [...live.values()].filter((t) => !kept.has(triKey(t)));
+        frames.push({
+          edges: edgesOfTriangles([...live.values()]),
+          fills: outside.map((tri) => ({ tri, role: 'removed' as const })),
+          caption: result.triangles.length
+            ? `Remove the ${outside.length} triangle(s) outside the constraint loops`
+            : 'Every triangle is outside: no constraint loop is closed, so nothing remains. Close a loop or untick “Only inside constraint loops”.',
+        });
+        frames.push({ edges: result.edges, caption: result.triangles.length ? `Result: ${result.triangles.length} triangle(s) inside the loops` : 'Result: empty (no closed loop)' });
+      }
       break;
     }
     default:
