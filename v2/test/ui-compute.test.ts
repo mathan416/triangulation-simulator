@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { compute, recordFrames } from '../src/ui/compute.ts';
+import { parseDocument, toJson } from '../src/ui/io.ts';
+import { addConstraint, addPoint, deletePoint, emptyDoc, generate, History, METHODS, type DocState } from '../src/ui/model.ts';
+
+const sample = (method: DocState['method']): DocState => ({ ...emptyDoc(method), ...generate('polygon', 30, 7), insideOnly: true });
+
+test('every method computes without error on a polygon document', () => {
+  for (const { id } of METHODS) {
+    const r = compute(sample(id));
+    assert.equal(r.error, null, `${id}: ${r.error}`);
+    if (id !== 'none') assert.ok(r.triangles.length > 0, id);
+  }
+});
+
+test('animations end in the same state as the computed result', () => {
+  for (const id of ['delaunay-bw', 'greedy', 'greedy-constrained', 'cdt', 'ear-clipping'] as const) {
+    const doc = sample(id);
+    const frames = recordFrames(doc);
+    assert.ok(frames.length > 2, id);
+    const last = frames.at(-1)!;
+    const edges = last.edges.slice(0, last.edgeCount ?? last.edges.length).map(([a, b]) => (a < b ? `${a},${b}` : `${b},${a}`));
+    const expected = compute(doc).edges.map(([a, b]) => `${a},${b}`);
+    // Ear clipping frames also draw the polygon ring; every result edge must be present.
+    for (const e of expected) assert.ok(edges.includes(e), `${id}: final frame lacks edge ${e}`);
+    if (id !== 'ear-clipping') assert.equal(new Set(edges).size, expected.length, id);
+  }
+});
+
+test('errors are reported, not thrown (crossing constraints, non-simple polygon)', () => {
+  let doc = emptyDoc('cdt');
+  for (const p of [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 0 }, { x: 0, y: 10 }]) doc = addPoint(doc, p);
+  doc = addConstraint(addConstraint(doc, 0, 1), 2, 3);
+  assert.match(compute(doc).error ?? '', /cross/);
+  assert.match(compute({ ...doc, method: 'ear-clipping' }).error ?? '', /not simple/);
+});
+
+test('deleting a point renumbers constraints', () => {
+  let doc = emptyDoc('cdt');
+  for (let k = 0; k < 5; k++) doc = addPoint(doc, { x: k * 10, y: (k % 2) * 10 });
+  doc = addConstraint(addConstraint(doc, 0, 1), 3, 4);
+  doc = deletePoint(doc, 1);
+  assert.deepEqual(doc.constraints, [[2, 3]]);
+});
+
+test('history: undo / redo / coalesce', () => {
+  const h = new History(emptyDoc());
+  h.push(addPoint(h.current, { x: 1, y: 1 }));
+  h.push({ ...h.current, points: [{ x: 2, y: 2 }] }, false);
+  h.push({ ...h.current, points: [{ x: 3, y: 3 }] }, true);
+  assert.ok(h.undo());
+  assert.deepEqual(h.current.points, [{ x: 1, y: 1 }]);
+  assert.ok(h.redo());
+  assert.deepEqual(h.current.points, [{ x: 3, y: 3 }]);
+});
+
+test('JSON round trip and v1 import', () => {
+  const doc = sample('cdt');
+  assert.deepEqual(parseDocument(new TextEncoder().encode(toJson(doc))).doc, doc);
+  const v1 = parseDocument(readFileSync(new URL('../../Triang1', import.meta.url)));
+  assert.equal(v1.doc.points.length, 4);
+  assert.match(v1.note, /v1/);
+});

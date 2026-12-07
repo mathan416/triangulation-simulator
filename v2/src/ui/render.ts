@@ -1,0 +1,329 @@
+import type { Edge, Point, Triangle } from '../geometry/types.ts';
+import type { ComputeResult, Frame } from './compute.ts';
+import type { DocState } from './model.ts';
+
+/** World (y up) ↔ screen (CSS pixels, y down). */
+export class Camera {
+  cx = 500;
+  cy = 400;
+  scale = 1;
+  width = 800;
+  height = 600;
+
+  toScreen(p: Point): { x: number; y: number } {
+    return { x: (p.x - this.cx) * this.scale + this.width / 2, y: this.height / 2 - (p.y - this.cy) * this.scale };
+  }
+  toWorld(x: number, y: number): Point {
+    return { x: (x - this.width / 2) / this.scale + this.cx, y: (this.height / 2 - y) / this.scale + this.cy };
+  }
+  /** Zoom by `factor` keeping the world point under (sx, sy) fixed. */
+  zoomAt(sx: number, sy: number, factor: number): void {
+    const before = this.toWorld(sx, sy);
+    this.scale = Math.min(1e4, Math.max(1e-4, this.scale * factor));
+    const after = this.toWorld(sx, sy);
+    this.cx += before.x - after.x;
+    this.cy += before.y - after.y;
+  }
+  panBy(dx: number, dy: number): void {
+    this.cx -= dx / this.scale;
+    this.cy += dy / this.scale;
+  }
+  fit(points: readonly Point[], margin = 40): void {
+    if (!points.length) {
+      this.cx = 500;
+      this.cy = 400;
+      this.scale = Math.min(this.width / 1100, this.height / 900);
+      return;
+    }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of points) {
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+    }
+    const w = Math.max(x1 - x0, 1e-9), h = Math.max(y1 - y0, 1e-9);
+    this.cx = (x0 + x1) / 2;
+    this.cy = (y0 + y1) / 2;
+    this.scale = Math.min((this.width - 2 * margin) / w, (this.height - 2 * margin) / h);
+    if (!Number.isFinite(this.scale) || this.scale <= 0) this.scale = 1;
+  }
+}
+
+export interface Overlay {
+  hoverPoint: number | null;
+  hoverTriangle: Triangle | null;
+  showCircumcircle: boolean;
+  showLabels: boolean;
+  /** Constraint polyline being drawn: last point and cursor. */
+  chainFrom: number | null;
+  cursor: Point | null;
+  pathSource: number | null;
+  path: number[];
+  worstPair: readonly [number, number] | null;
+  frame: Frame | null;
+}
+
+export const COLORS = {
+  background: '#fbfaf7',
+  grid: '#eeebe4',
+  edge: '#5b6b82',
+  constraint: '#1f8a4c',
+  point: '#1d2433',
+  duplicate: '#c0392b',
+  hover: '#e67e22',
+  path: '#e67e22',
+  worst: '#8e44ad',
+  removed: 'rgba(214, 69, 65, 0.28)',
+  added: 'rgba(39, 174, 96, 0.28)',
+  ear: 'rgba(52, 152, 219, 0.35)',
+  candidateOk: '#27ae60',
+  candidateBad: '#d64541',
+  circle: 'rgba(230, 126, 34, 0.8)',
+  polygon: 'rgba(29, 36, 51, 0.35)',
+};
+
+export function draw(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  doc: DocState,
+  result: ComputeResult,
+  ov: Overlay,
+): void {
+  const { points } = doc;
+  const S = (i: number) => cam.toScreen(points[i]!);
+  ctx.fillStyle = COLORS.background;
+  ctx.fillRect(0, 0, cam.width, cam.height);
+  drawGrid(ctx, cam);
+
+  const frame = ov.frame;
+
+  // Filled triangles (animation)
+  for (const f of frame?.fills ?? []) {
+    ctx.fillStyle = COLORS[f.role];
+    fillTriangle(ctx, S, f.tri);
+  }
+
+  // Polygon outline for ear clipping
+  if (doc.method === 'ear-clipping' && points.length >= 2) {
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = COLORS.polygon;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    points.forEach((_, i) => {
+      const s = S(i);
+      if (i) ctx.lineTo(s.x, s.y);
+      else ctx.moveTo(s.x, s.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Edges: animation frame or final result
+  const edges = frame ? frame.edges.slice(0, frame.edgeCount ?? frame.edges.length) : result.edges;
+  ctx.strokeStyle = COLORS.edge;
+  ctx.lineWidth = 1;
+  strokeEdges(ctx, S, edges);
+
+  // Constraints
+  ctx.strokeStyle = COLORS.constraint;
+  ctx.lineWidth = 3;
+  strokeEdges(ctx, S, doc.constraints);
+
+  // Candidate edge (animation)
+  if (frame?.candidate) {
+    ctx.strokeStyle = frame.candidate.accepted ? COLORS.candidateOk : COLORS.candidateBad;
+    ctx.lineWidth = 3;
+    ctx.setLineDash(frame.candidate.accepted ? [] : [6, 4]);
+    strokeEdges(ctx, S, [frame.candidate.edge]);
+    ctx.setLineDash([]);
+  }
+
+  // Circumcircle of hovered triangle
+  if (ov.showCircumcircle && ov.hoverTriangle && !frame) {
+    const c = circumcircle(points, ov.hoverTriangle);
+    if (c) {
+      const s = cam.toScreen(c.centre);
+      ctx.fillStyle = 'rgba(230, 126, 34, 0.12)';
+      fillTriangle(ctx, S, ov.hoverTriangle);
+      ctx.strokeStyle = COLORS.circle;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, c.radius * cam.scale, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.circle;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 2.5, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+
+  // Worst dilation pair
+  if (ov.worstPair && !frame) {
+    const [a, b] = ov.worstPair;
+    ctx.strokeStyle = COLORS.worst;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 3]);
+    strokeEdges(ctx, S, [[a, b]]);
+    ctx.setLineDash([]);
+  }
+
+  // Shortest path
+  if (ov.path.length > 1 && !frame) {
+    ctx.strokeStyle = COLORS.path;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ov.path.forEach((v, k) => {
+      const s = S(v);
+      if (k) ctx.lineTo(s.x, s.y);
+      else ctx.moveTo(s.x, s.y);
+    });
+    ctx.stroke();
+    const [a, b] = [ov.path[0]!, ov.path.at(-1)!];
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.5;
+    strokeEdges(ctx, S, [[a, b]]);
+    ctx.setLineDash([]);
+  }
+
+  // Rubber band while drawing constraints
+  if (ov.chainFrom !== null && ov.cursor) {
+    const a = S(ov.chainFrom), b = cam.toScreen(ov.cursor);
+    ctx.strokeStyle = COLORS.constraint;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Points
+  const dup = new Set(result.duplicates);
+  const radius = points.length > 2000 ? 1.5 : points.length > 300 ? 2.5 : 3.5;
+  points.forEach((p, i) => {
+    const s = cam.toScreen(p);
+    if (s.x < -10 || s.y < -10 || s.x > cam.width + 10 || s.y > cam.height + 10) return;
+    const faded = frame?.inserted && !frame.inserted.has(i);
+    ctx.fillStyle = dup.has(i) ? COLORS.duplicate : faded ? 'rgba(29,36,51,0.25)' : COLORS.point;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, radius, 0, 2 * Math.PI);
+    ctx.fill();
+  });
+
+  const ring = (i: number | null | undefined, color: string, r = 7) => {
+    if (i === null || i === undefined || !points[i]) return;
+    const s = S(i);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, 0, 2 * Math.PI);
+    ctx.stroke();
+  };
+  ring(frame?.focus, COLORS.hover, 9);
+  ring(ov.pathSource, COLORS.path, 8);
+  if (ov.path.length) ring(ov.path.at(-1), COLORS.path, 8);
+  ring(ov.chainFrom, COLORS.constraint, 8);
+  ring(ov.hoverPoint, COLORS.hover);
+
+  if (ov.showLabels && points.length <= 400) {
+    ctx.fillStyle = '#3d4657';
+    ctx.font = '11px ui-monospace, Menlo, monospace';
+    points.forEach((_, i) => {
+      const s = S(i);
+      ctx.fillText(String(i), s.x + 6, s.y - 6);
+    });
+  }
+}
+
+function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera): void {
+  // Grid spacing: a power of ten giving 40–400 px between lines.
+  let step = 10 ** Math.floor(Math.log10(100 / cam.scale));
+  if (step * cam.scale < 40) step *= 5;
+  const tl = cam.toWorld(0, 0), br = cam.toWorld(cam.width, cam.height);
+  ctx.strokeStyle = COLORS.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = Math.ceil(tl.x / step) * step; x <= br.x; x += step) {
+    const s = cam.toScreen({ x, y: 0 }).x;
+    ctx.moveTo(Math.round(s) + 0.5, 0);
+    ctx.lineTo(Math.round(s) + 0.5, cam.height);
+  }
+  for (let y = Math.ceil(br.y / step) * step; y <= tl.y; y += step) {
+    const s = cam.toScreen({ x: 0, y }).y;
+    ctx.moveTo(0, Math.round(s) + 0.5);
+    ctx.lineTo(cam.width, Math.round(s) + 0.5);
+  }
+  ctx.stroke();
+}
+
+function strokeEdges(ctx: CanvasRenderingContext2D, S: (i: number) => { x: number; y: number }, edges: readonly Edge[]): void {
+  ctx.beginPath();
+  for (const [a, b] of edges) {
+    const p = S(a), q = S(b);
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+  }
+  ctx.stroke();
+}
+
+function fillTriangle(ctx: CanvasRenderingContext2D, S: (i: number) => { x: number; y: number }, t: Triangle): void {
+  const [a, b, c] = [S(t[0]), S(t[1]), S(t[2])];
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Circumcircle for display only (floating point, relative to the first vertex for accuracy). */
+export function circumcircle(points: readonly Point[], t: Triangle): { centre: Point; radius: number } | null {
+  const a = points[t[0]], b = points[t[1]], c = points[t[2]];
+  if (!a || !b || !c) return null;
+  const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+  const d = 2 * (bx * cy - by * cx);
+  if (d === 0) return null;
+  const b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+  const ux = (cy * b2 - by * c2) / d, uy = (bx * c2 - cx * b2) / d;
+  return { centre: { x: a.x + ux, y: a.y + uy }, radius: Math.hypot(ux, uy) };
+}
+
+/** Index of the triangle containing p, or -1 (floating point; display only). */
+export function triangleAt(points: readonly Point[], triangles: readonly Triangle[], p: Point): number {
+  const side = (a: Point, b: Point) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  return triangles.findIndex(([i, j, k]) => {
+    const a = points[i]!, b = points[j]!, c = points[k]!;
+    return side(a, b) >= 0 && side(b, c) >= 0 && side(c, a) >= 0;
+  });
+}
+
+/** SVG export of the current state (y flipped so it looks like the screen). */
+export function toSvg(doc: DocState, result: ComputeResult, path: number[]): string {
+  const { points } = doc;
+  if (!points.length) return '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of points) {
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  const pad = Math.max(x1 - x0, y1 - y0, 1) * 0.04;
+  const W = x1 - x0 + 2 * pad, H = y1 - y0 + 2 * pad;
+  const unit = Math.max(W, H) / 800;
+  const X = (p: Point) => (p.x - x0 + pad).toFixed(3);
+  const Y = (p: Point) => (y1 + pad - p.y).toFixed(3);
+  const line = ([a, b]: Edge) => `<line x1="${X(points[a]!)}" y1="${Y(points[a]!)}" x2="${X(points[b]!)}" y2="${Y(points[b]!)}"/>`;
+  const out = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W.toFixed(3)} ${H.toFixed(3)}" width="${(W / unit).toFixed(0)}" height="${(H / unit).toFixed(0)}">`,
+    `<rect width="100%" height="100%" fill="${COLORS.background}"/>`,
+    `<g stroke="${COLORS.edge}" stroke-width="${unit}" stroke-linecap="round">${result.edges.map(line).join('')}</g>`,
+    `<g stroke="${COLORS.constraint}" stroke-width="${3 * unit}" stroke-linecap="round">${doc.constraints.map(line).join('')}</g>`,
+  ];
+  if (path.length > 1) {
+    const pts = path.map((v) => `${X(points[v]!)},${Y(points[v]!)}`).join(' ');
+    out.push(`<polyline points="${pts}" fill="none" stroke="${COLORS.path}" stroke-width="${4 * unit}" stroke-linejoin="round"/>`);
+  }
+  out.push(`<g fill="${COLORS.point}">${points.map((p) => `<circle cx="${X(p)}" cy="${Y(p)}" r="${3 * unit}"/>`).join('')}</g>`, '</svg>');
+  return out.join('\n');
+}

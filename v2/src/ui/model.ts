@@ -1,0 +1,178 @@
+import type { Edge, Point } from '../geometry/types.ts';
+
+export type Method =
+  | 'none'
+  | 'delaunay-bw'
+  | 'delaunay-dc'
+  | 'cdt'
+  | 'greedy'
+  | 'greedy-constrained'
+  | 'ear-clipping';
+
+export const METHODS: { id: Method; label: string; hint: string }[] = [
+  { id: 'delaunay-dc', label: 'Delaunay — divide & conquer', hint: 'Guibas–Stolfi, O(n log n)' },
+  { id: 'delaunay-bw', label: 'Delaunay — Bowyer–Watson', hint: 'Incremental insertion; animate to watch each cavity' },
+  { id: 'cdt', label: 'Constrained Delaunay', hint: 'Draw constraints with the Constraint tool' },
+  { id: 'greedy', label: 'Greedy', hint: 'Shortest non-crossing edges first, O(n³)' },
+  { id: 'greedy-constrained', label: 'Constrained Greedy', hint: 'Greedy that keeps every constraint' },
+  { id: 'ear-clipping', label: 'Ear clipping (polygon)', hint: 'Points in click order form the polygon (v1 "Otectomy")' },
+  { id: 'none', label: 'None', hint: 'Points and constraints only' },
+];
+
+export interface DocState {
+  readonly points: Point[];
+  readonly constraints: Edge[];
+  readonly method: Method;
+  /** CDT only: keep triangles enclosed by constraint loops. */
+  readonly insideOnly: boolean;
+}
+
+export function emptyDoc(method: Method = 'delaunay-dc'): DocState {
+  return { points: [], constraints: [], method, insideOnly: false };
+}
+
+/** Linear undo history of immutable snapshots. */
+export class History {
+  private past: DocState[] = [];
+  private future: DocState[] = [];
+  current: DocState;
+
+  constructor(initial: DocState) {
+    this.current = initial;
+  }
+
+  /** Record a new state. `coalesce` merges with the previous change (used while dragging). */
+  push(next: DocState, coalesce = false): void {
+    if (!coalesce) this.past.push(this.current);
+    if (this.past.length > 500) this.past.shift();
+    this.future = [];
+    this.current = next;
+  }
+
+  /** Replace the current state without creating an undo step. */
+  replace(next: DocState): void {
+    this.current = next;
+  }
+
+  undo(): boolean {
+    const prev = this.past.pop();
+    if (!prev) return false;
+    this.future.push(this.current);
+    this.current = prev;
+    return true;
+  }
+
+  redo(): boolean {
+    const next = this.future.pop();
+    if (!next) return false;
+    this.past.push(this.current);
+    this.current = next;
+    return true;
+  }
+
+  get canUndo(): boolean {
+    return this.past.length > 0;
+  }
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Document edits (pure functions)
+// ---------------------------------------------------------------------------
+
+export function addPoint(doc: DocState, p: Point): DocState {
+  return { ...doc, points: [...doc.points, p] };
+}
+
+export function movePoint(doc: DocState, i: number, p: Point): DocState {
+  const points = doc.points.slice();
+  points[i] = p;
+  return { ...doc, points };
+}
+
+/** Delete a point, dropping constraints that use it and renumbering the rest. */
+export function deletePoint(doc: DocState, i: number): DocState {
+  const points = doc.points.filter((_, k) => k !== i);
+  const shift = (v: number) => (v > i ? v - 1 : v);
+  const constraints = doc.constraints
+    .filter(([a, b]) => a !== i && b !== i)
+    .map(([a, b]): Edge => [shift(a), shift(b)]);
+  return { ...doc, points, constraints };
+}
+
+export function addConstraint(doc: DocState, a: number, b: number): DocState {
+  if (a === b) return doc;
+  const e: Edge = a < b ? [a, b] : [b, a];
+  if (doc.constraints.some(([x, y]) => x === e[0] && y === e[1])) return doc;
+  return { ...doc, constraints: [...doc.constraints, e] };
+}
+
+export function deleteConstraint(doc: DocState, k: number): DocState {
+  return { ...doc, constraints: doc.constraints.filter((_, j) => j !== k) };
+}
+
+// ---------------------------------------------------------------------------
+// Point generators
+// ---------------------------------------------------------------------------
+
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export type Generator = 'uniform' | 'clustered' | 'grid' | 'circle' | 'polygon';
+
+/** Generate points in a 1000 × 800 box (integer coordinates, like v1's clicks). */
+export function generate(kind: Generator, n: number, seed = Date.now()): { points: Point[]; constraints: Edge[] } {
+  const r = seededRandom(seed);
+  const W = 1000, H = 800;
+  const round = (p: Point): Point => ({ x: Math.round(p.x), y: Math.round(p.y) });
+  switch (kind) {
+    case 'uniform':
+      return { points: Array.from({ length: n }, () => round({ x: r() * W, y: r() * H })), constraints: [] };
+    case 'clustered': {
+      const centres = Array.from({ length: Math.max(2, Math.round(Math.sqrt(n) / 2)) }, () => ({ x: 100 + r() * (W - 200), y: 100 + r() * (H - 200) }));
+      const gauss = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+      return {
+        points: Array.from({ length: n }, () => {
+          const c = centres[Math.floor(r() * centres.length)]!;
+          return round({ x: c.x + gauss() * 45, y: c.y + gauss() * 45 });
+        }),
+        constraints: [],
+      };
+    }
+    case 'grid': {
+      const cols = Math.max(2, Math.round(Math.sqrt((n * W) / H)));
+      const rows = Math.max(2, Math.round(n / cols));
+      const step = Math.min(W / cols, H / rows);
+      const points: Point[] = [];
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) points.push({ x: 50 + i * step, y: 50 + j * step });
+      return { points, constraints: [] };
+    }
+    case 'circle':
+      return {
+        points: Array.from({ length: n }, (_, k) => ({
+          x: W / 2 + 350 * Math.cos((2 * Math.PI * k) / n),
+          y: H / 2 + 350 * Math.sin((2 * Math.PI * k) / n),
+        })),
+        constraints: [],
+      };
+    case 'polygon': {
+      // Random star-shaped polygon, with its boundary as constraints.
+      const m = Math.max(3, n);
+      const points = Array.from({ length: m }, (_, k) => {
+        const t = ((k + 0.1 + 0.8 * r()) * 2 * Math.PI) / m, rad = 120 + r() * 260;
+        return round({ x: W / 2 + Math.cos(t) * rad, y: H / 2 + Math.sin(t) * rad });
+      });
+      return { points, constraints: points.map((_, k): Edge => (k < (k + 1) % m ? [k, (k + 1) % m] : [(k + 1) % m, k])) };
+    }
+  }
+}

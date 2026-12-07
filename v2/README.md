@@ -1,0 +1,52 @@
+# Triangulation Simulator v2 — core library
+
+A rewrite of the 1998 Carleton honours project (*Triangulation Simulator v1.0*,
+95.495, advisor Prosenjit Bose): an exact triangulation library plus an interactive
+browser app. See `../reconstructed/` for the decompiled v1 and its bug analysis.
+
+Requires Node ≥ 23.6 (runs TypeScript directly).
+
+    npm start         # build the app and serve it at http://localhost:5173/
+    npm test          # 57 tests, including regressions for each v1 bug
+    npm run bench     # timing + dilation comparison
+    npm run typecheck
+
+## The app
+
+- **Points tool (1):** click to add, drag to move, right-click / Shift-click to delete.
+- **Constraints tool (2):** click points (or empty space) to draw constrained edges; click the
+  first point to close a loop; right-click to finish, or right-click an edge to delete it.
+  Crossing constraints are refused.
+- **Shortest path tool (3):** click two points → path along edges, straight-line vs edge
+  distance and dilation. "Compute dilation" / "Show worst pair" do it for all pairs.
+- **Methods:** Delaunay (divide & conquer, Bowyer–Watson), constrained Delaunay (optionally only
+  inside constraint loops – polygons with holes), greedy, constrained greedy, ear clipping.
+  Re-triangulates live on every change.
+- **Animate:** step through Bowyer–Watson cavities, greedy candidates, ear clipping and
+  constraint insertion (P = play, ← → = step, Esc = back to result).
+- Hover a triangle to see its circumcircle. Wheel to zoom, Space/Alt/middle-drag to pan, F to fit.
+- Generators (random, clustered, grid, circle, polygon), undo/redo (⌘Z / ⇧⌘Z), autosave,
+  open JSON **or v1 (1998) files**, save JSON, export SVG/PNG.
+
+## What's here
+
+| Module | Notes |
+|---|---|
+| `geometry/predicates.ts` | Exact `orient` / `inCircle`: fast floating-point filter, BigInt fallback |
+| `triangulation/delaunay-bowyer-watson.ts` | Incremental insertion with ghost triangles (no super-triangle); observer hook for animation. O(n²) |
+| `triangulation/delaunay-divide-conquer.ts` | Guibas–Stolfi with quad-edges. O(n log n); 100k points ≈ 0.9 s |
+| `triangulation/greedy.ts` | Correctly sorted, exact length ties, no duplicate edges |
+| `triangulation/ear-clipping.ts` | Either winding, rejects non-simple input, handles straight vertices |
+| `analysis/paths.ts` | Dijkstra shortest paths and all-pairs dilation (stretch factor) |
+| `triangulation/constrained-delaunay.ts` | CDT by cavity retriangulation (Anglada); even–odd interior extraction |
+| `geometry/constraints.ts` | Splits constraints at points they pass through; rejects crossings |
+| `io/v1-format.ts` | Reads v1 documents (e.g. `../Triang1`), including constrained edges |
+| `ui/` | Browser app (model + undo, compute + animation recording, renderer, controller) |
+
+Conventions: y axis up (as in v1's MM_LOENGLISH); all results index the caller's point array;
+exact duplicates are ignored and reported in `duplicates`.
+
+## Ideas for later
+- Animate divide & conquer merges; Bowyer–Watson point location (walking) for O(n log n) expected.
+- Constrained ear clipping for polygons with holes; Steiner points where constraints cross.
+- More spanners for comparison: Θ-graphs, Yao graphs, bounded-degree Delaunay subgraphs.

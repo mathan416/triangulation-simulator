@@ -1,0 +1,548 @@
+import { shortestPath, type DilationReport } from '../analysis/paths.ts';
+import { edgesConflict } from '../geometry/segments.ts';
+import type { Point, Triangle } from '../geometry/types.ts';
+import { animationSupport, compute, dilation, recordFrames, type ComputeResult, type Frame } from './compute.ts';
+import { download, parseDocument, toJson } from './io.ts';
+import {
+  addConstraint, addPoint, deleteConstraint, deletePoint, emptyDoc, generate, History, METHODS, movePoint,
+  type DocState, type Generator, type Method,
+} from './model.ts';
+import { Camera, draw, toSvg, triangleAt, type Overlay } from './render.ts';
+
+type Tool = 'point' | 'constraint' | 'path';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('canvas');
+const ctx = canvas.getContext('2d')!;
+const cam = new Camera();
+
+const TOOL_HINTS: Record<Tool, string> = {
+  point: 'Click to add a point · drag to move · right-click or Shift-click to delete.',
+  constraint: 'Click points (or empty space) to draw constrained edges. Click the first point to close a loop; right-click to finish, or right-click an edge to delete it.',
+  path: 'Click a start point, then an end point. Shows the shortest path along edges and its dilation.',
+};
+const AUTO_DILATION_LIMIT = 300;
+const STORAGE_KEY = 'triangulation-simulator-v2';
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+const history = new History(loadAutosave() ?? { ...emptyDoc(), ...generate('uniform', 40, 1998) });
+let doc = history.current;
+let result: ComputeResult = compute(doc);
+let dil: DilationReport | null = null;
+let tool: Tool = 'point';
+let showWorst = false;
+
+const ov: Overlay = {
+  hoverPoint: null, hoverTriangle: null, showCircumcircle: true, showLabels: false,
+  chainFrom: null, cursor: null, pathSource: null, path: [], worstPair: null, frame: null,
+};
+let chainStart: number | null = null;
+let pathTarget: number | null = null;
+
+const anim = { frames: [] as Frame[], index: 0, playing: false, timer: 0 };
+
+// ---------------------------------------------------------------------------
+// Updating
+// ---------------------------------------------------------------------------
+
+function commit(next: DocState, opts: { coalesce?: boolean; record?: boolean } = {}): void {
+  if (opts.record === false) history.replace(next);
+  else history.push(next, opts.coalesce);
+  doc = history.current;
+  stopAnimation();
+  recompute();
+  autosave();
+}
+
+function recompute(): void {
+  result = compute(doc);
+  ov.hoverTriangle = null;
+  dil = doc.points.length <= AUTO_DILATION_LIMIT && result.edges.length ? dilation(result) : null;
+  refreshPath();
+  refreshUi();
+  redraw();
+}
+
+function refreshPath(): void {
+  ov.path = [];
+  const s = ov.pathSource, t = pathTarget;
+  const out = $('pathOut');
+  if (s === null || !doc.points[s]) {
+    ov.pathSource = null;
+    out.innerHTML = '';
+    return;
+  }
+  if (t === null || !doc.points[t]) {
+    out.innerHTML = tool === 'path' ? `<dt>From</dt><dd>point ${s}</dd><dt>To</dt><dd>click a point…</dd>` : '';
+    return;
+  }
+  const r = shortestPath(result.graph, s, t);
+  ov.path = r.path;
+  const reachable = r.graphDistance < Infinity;
+  out.innerHTML =
+    `<dt>Path</dt><dd>${s} → ${t}</dd>` +
+    `<dt>Straight line</dt><dd>${r.straightDistance.toFixed(2)}</dd>` +
+    `<dt>Using edges</dt><dd class="${reachable ? '' : 'bad'}">${reachable ? r.graphDistance.toFixed(2) : 'not connected'}</dd>` +
+    `<dt>Dilation</dt><dd class="${reachable ? '' : 'bad'}">${reachable ? r.dilation.toFixed(4) : '∞'}</dd>`;
+}
+
+function refreshUi(): void {
+  document.querySelectorAll<HTMLButtonElement>('#tools button').forEach((b) => b.classList.toggle('active', b.dataset['tool'] === tool));
+  $('toolHint').textContent = TOOL_HINTS[tool];
+  $<HTMLSelectElement>('method').value = doc.method;
+  $('methodHint').textContent = METHODS.find((m) => m.id === doc.method)!.hint;
+  $('insideOnlyRow').hidden = doc.method !== 'cdt';
+  $<HTMLInputElement>('insideOnly').checked = doc.insideOnly;
+  $<HTMLButtonElement>('undo').disabled = !history.canUndo;
+  $<HTMLButtonElement>('redo').disabled = !history.canRedo;
+
+  const err = $('error');
+  err.hidden = !result.error;
+  err.textContent = result.error ?? '';
+
+  const fmt = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  $('stats').innerHTML =
+    `<dt>Points</dt><dd>${doc.points.length}${result.duplicates.length ? ` (${result.duplicates.length} duplicate)` : ''}</dd>` +
+    `<dt>Constraints</dt><dd>${doc.constraints.length}</dd>` +
+    `<dt>Edges</dt><dd>${result.edges.length}</dd>` +
+    `<dt>Triangles</dt><dd>${result.triangles.length}</dd>` +
+    `<dt>Smallest angle</dt><dd>${result.minAngle === null ? '—' : fmt(result.minAngle, 2) + '°'}</dd>` +
+    `<dt>Total edge length</dt><dd>${fmt(result.totalLength, 0)}</dd>` +
+    `<dt>Time</dt><dd>${fmt(result.ms, 2)} ms</dd>` +
+    `<dt>Exact-arithmetic fallbacks</dt><dd>${result.exactFallbacks}</dd>`;
+
+  const dOut = $('dilationOut');
+  if (dil) {
+    dOut.innerHTML =
+      `<dt>Max dilation</dt><dd class="${dil.max === Infinity ? 'bad' : ''}">${dil.max === Infinity ? '∞ (disconnected)' : dil.max.toFixed(4)}</dd>` +
+      `<dt>Mean dilation</dt><dd>${dil.mean.toFixed(4)}</dd>` +
+      (dil.worstPair ? `<dt>Worst pair</dt><dd>${dil.worstPair[0]} – ${dil.worstPair[1]}</dd>` : '');
+  } else {
+    dOut.innerHTML = result.edges.length ? `<dt>Dilation</dt><dd>press “Compute dilation”</dd>` : '';
+  }
+  ov.worstPair = showWorst && dil?.worstPair ? dil.worstPair : null;
+  $('worstBtn').textContent = showWorst ? 'Hide worst pair' : 'Show worst pair';
+
+  const msg = animationSupport(doc);
+  $('animMsg').textContent = anim.frames.length ? `Step ${anim.index + 1} of ${anim.frames.length}` : (msg ?? 'Press Play to watch the algorithm step by step.');
+  for (const id of ['animPlay', 'animStep', 'animBack']) $<HTMLButtonElement>(id).disabled = msg !== null && !anim.frames.length;
+  $<HTMLButtonElement>('animStop').disabled = !anim.frames.length;
+  $('animPlay').textContent = anim.playing ? '❚❚ Pause' : '▶︎ Play';
+  const slider = $<HTMLInputElement>('animSlider');
+  slider.max = String(Math.max(0, anim.frames.length - 1));
+  slider.value = String(anim.index);
+  slider.disabled = !anim.frames.length;
+
+  $('status').textContent = ov.frame ? ov.frame.caption : '';
+}
+
+let drawQueued = false;
+function redraw(): void {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => {
+    drawQueued = false;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw(ctx, cam, doc, result, ov);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Animation
+// ---------------------------------------------------------------------------
+
+function startAnimation(): boolean {
+  if (anim.frames.length) return true;
+  try {
+    anim.frames = recordFrames(doc);
+  } catch (e) {
+    $('animMsg').textContent = e instanceof Error ? e.message : String(e);
+    return false;
+  }
+  anim.index = 0;
+  return anim.frames.length > 0;
+}
+
+function showFrame(i: number): void {
+  anim.index = Math.max(0, Math.min(anim.frames.length - 1, i));
+  ov.frame = anim.frames[anim.index] ?? null;
+  refreshUi();
+  redraw();
+}
+
+function tick(): void {
+  if (!anim.playing) return;
+  if (anim.index >= anim.frames.length - 1) {
+    anim.playing = false;
+    refreshUi();
+    return;
+  }
+  showFrame(anim.index + 1);
+  anim.timer = window.setTimeout(tick, 1000 / Number($<HTMLInputElement>('animSpeed').value));
+}
+
+function togglePlay(): void {
+  if (anim.playing) {
+    anim.playing = false;
+    clearTimeout(anim.timer);
+    refreshUi();
+    return;
+  }
+  if (!startAnimation()) return refreshUi();
+  if (anim.index >= anim.frames.length - 1) anim.index = 0;
+  anim.playing = true;
+  showFrame(anim.index);
+  anim.timer = window.setTimeout(tick, 1000 / Number($<HTMLInputElement>('animSpeed').value));
+}
+
+function step(delta: number): void {
+  if (!startAnimation()) return refreshUi();
+  anim.playing = false;
+  clearTimeout(anim.timer);
+  showFrame(ov.frame ? anim.index + delta : delta > 0 ? 0 : anim.frames.length - 1);
+}
+
+function stopAnimation(): void {
+  anim.playing = false;
+  clearTimeout(anim.timer);
+  anim.frames = [];
+  anim.index = 0;
+  ov.frame = null;
+}
+
+// ---------------------------------------------------------------------------
+// Pointer interaction
+// ---------------------------------------------------------------------------
+
+function pointAt(sx: number, sy: number, radius = 9): number | null {
+  let best: number | null = null, bestD = radius * radius;
+  doc.points.forEach((p, i) => {
+    const s = cam.toScreen(p);
+    const d = (s.x - sx) ** 2 + (s.y - sy) ** 2;
+    if (d <= bestD) {
+      bestD = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
+function constraintAt(sx: number, sy: number, tol = 6): number | null {
+  let best: number | null = null, bestD = tol;
+  doc.constraints.forEach(([a, b], k) => {
+    const p = cam.toScreen(doc.points[a]!), q = cam.toScreen(doc.points[b]!);
+    const dx = q.x - p.x, dy = q.y - p.y, len2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((sx - p.x) * dx + (sy - p.y) * dy) / len2));
+    const d = Math.hypot(p.x + t * dx - sx, p.y + t * dy - sy);
+    if (d < bestD) {
+      bestD = d;
+      best = k;
+    }
+  });
+  return best;
+}
+
+/** World coordinates of a click, rounded to whole units like v1 (when zoomed out enough). */
+function worldAt(sx: number, sy: number): Point {
+  const w = cam.toWorld(sx, sy);
+  return cam.scale <= 4 ? { x: Math.round(w.x), y: Math.round(w.y) } : w;
+}
+
+let drag: { kind: 'pan'; x: number; y: number } | { kind: 'point'; index: number; moved: boolean } | null = null;
+let spaceDown = false;
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+canvas.addEventListener('pointerdown', (e) => {
+  const { offsetX: sx, offsetY: sy } = e;
+  canvas.setPointerCapture(e.pointerId);
+  if (e.button === 1 || spaceDown || (e.button === 0 && e.altKey)) {
+    drag = { kind: 'pan', x: sx, y: sy };
+    return;
+  }
+  const hit = pointAt(sx, sy);
+  const right = e.button === 2;
+
+  if (tool === 'point') {
+    if (hit !== null && (right || e.shiftKey)) {
+      if (ov.pathSource === hit || pathTarget === hit) ov.pathSource = pathTarget = null;
+      else {
+        if (ov.pathSource !== null && ov.pathSource > hit) ov.pathSource--;
+        if (pathTarget !== null && pathTarget > hit) pathTarget--;
+      }
+      commit(deletePoint(doc, hit));
+    } else if (hit !== null && !right) {
+      drag = { kind: 'point', index: hit, moved: false };
+    } else if (!right) {
+      commit(addPoint(doc, worldAt(sx, sy)));
+    }
+    return;
+  }
+
+  if (tool === 'constraint') {
+    if (right) {
+      if (ov.chainFrom !== null) endChain();
+      else {
+        const k = constraintAt(sx, sy);
+        if (k !== null) commit(deleteConstraint(doc, k));
+      }
+      return;
+    }
+    let target = hit;
+    let next = doc;
+    if (target === null) {
+      next = addPoint(doc, worldAt(sx, sy));
+      target = next.points.length - 1;
+    }
+    if (ov.chainFrom === null) {
+      chainStart = target;
+      ov.chainFrom = target;
+      if (next !== doc) commit(next);
+      else redraw();
+      return;
+    }
+    const from = ov.chainFrom;
+    const blocker = next.constraints.find(([c, d]) => edgesConflict(next.points, from, target, c, d) && !(Math.min(from, target) === c && Math.max(from, target) === d));
+    if (blocker) {
+      flash(`That edge would cross the constraint ${blocker[0]}–${blocker[1]}; constraints may not cross.`, true);
+      return;
+    }
+    next = addConstraint(next, from, target);
+    if (target === chainStart) endChain();
+    else ov.chainFrom = target;
+    commit(next);
+    return;
+  }
+
+  if (tool === 'path' && hit !== null) {
+    if (ov.pathSource === null || pathTarget !== null) {
+      ov.pathSource = hit;
+      pathTarget = null;
+    } else if (hit !== ov.pathSource) {
+      pathTarget = hit;
+    }
+    refreshPath();
+    redraw();
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const { offsetX: sx, offsetY: sy } = e;
+  ov.cursor = cam.toWorld(sx, sy);
+  if (drag?.kind === 'pan') {
+    cam.panBy(sx - drag.x, sy - drag.y);
+    drag.x = sx;
+    drag.y = sy;
+  } else if (drag?.kind === 'point') {
+    commit(movePoint(doc, drag.index, worldAt(sx, sy)), { coalesce: drag.moved });
+    drag.moved = true;
+  }
+  ov.hoverPoint = drag ? null : pointAt(sx, sy);
+  const t = triangleAt(doc.points, result.triangles, ov.cursor);
+  ov.hoverTriangle = t >= 0 ? (result.triangles[t] as Triangle) : null;
+  redraw();
+});
+
+canvas.addEventListener('pointerup', () => {
+  drag = null;
+});
+
+canvas.addEventListener('pointerleave', () => {
+  ov.hoverPoint = null;
+  ov.hoverTriangle = null;
+  ov.cursor = null;
+  redraw();
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  cam.zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+  redraw();
+}, { passive: false });
+
+function endChain(): void {
+  ov.chainFrom = null;
+  chainStart = null;
+  redraw();
+}
+
+function setTool(t: Tool): void {
+  tool = t;
+  endChain();
+  if (t !== 'path') {
+    ov.pathSource = null;
+    pathTarget = null;
+  }
+  refreshPath();
+  refreshUi();
+  redraw();
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard
+// ---------------------------------------------------------------------------
+
+window.addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement).matches('input[type=number], select')) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.shiftKey ? history.redo() : history.undo()) {
+      doc = history.current;
+      stopAnimation();
+      endChain();
+      recompute();
+      autosave();
+    }
+    return;
+  }
+  if (mod) return;
+  switch (e.key) {
+    case ' ': spaceDown = true; e.preventDefault(); break;
+    case 'Escape':
+      if (ov.chainFrom !== null) endChain();
+      else { stopAnimation(); refreshUi(); redraw(); }
+      break;
+    case '1': setTool('point'); break;
+    case '2': setTool('constraint'); break;
+    case '3': setTool('path'); break;
+    case 'f': case 'F': cam.fit(doc.points); redraw(); break;
+    case 'p': case 'P': togglePlay(); break;
+    case 'ArrowRight': step(1); break;
+    case 'ArrowLeft': step(-1); break;
+    case 'Delete': case 'Backspace':
+      if (ov.hoverPoint !== null) { commit(deletePoint(doc, ov.hoverPoint)); ov.hoverPoint = null; }
+      break;
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ') spaceDown = false;
+});
+
+// ---------------------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------------------
+
+const methodSelect = $<HTMLSelectElement>('method');
+for (const m of METHODS) methodSelect.add(new Option(m.label, m.id));
+methodSelect.addEventListener('change', () => commit({ ...doc, method: methodSelect.value as Method }));
+$<HTMLInputElement>('insideOnly').addEventListener('change', (e) => commit({ ...doc, insideOnly: (e.target as HTMLInputElement).checked }));
+
+document.querySelectorAll<HTMLButtonElement>('#tools button').forEach((b) =>
+  b.addEventListener('click', () => setTool(b.dataset['tool'] as Tool)),
+);
+
+$('animPlay').addEventListener('click', togglePlay);
+$('animStep').addEventListener('click', () => step(1));
+$('animBack').addEventListener('click', () => step(-1));
+$('animStop').addEventListener('click', () => { stopAnimation(); refreshUi(); redraw(); });
+$<HTMLInputElement>('animSlider').addEventListener('input', (e) => {
+  anim.playing = false;
+  clearTimeout(anim.timer);
+  showFrame(Number((e.target as HTMLInputElement).value));
+});
+
+$('dilationBtn').addEventListener('click', () => {
+  if (!result.edges.length) return;
+  $('dilationOut').innerHTML = '<dt>Dilation</dt><dd>computing…</dd>';
+  setTimeout(() => { dil = dilation(result); refreshUi(); redraw(); }, 10);
+});
+$('worstBtn').addEventListener('click', () => {
+  showWorst = !showWorst;
+  if (showWorst && !dil && result.edges.length) dil = dilation(result);
+  refreshUi();
+  redraw();
+});
+
+$('genBtn').addEventListener('click', () => {
+  const kind = $<HTMLSelectElement>('genKind').value as Generator;
+  const n = Math.max(3, Math.min(100000, Math.round(Number($<HTMLInputElement>('genCount').value) || 60)));
+  const g = generate(kind, n);
+  let method = doc.method;
+  if (kind === 'polygon' && !['cdt', 'ear-clipping', 'greedy-constrained'].includes(method)) method = 'cdt';
+  ov.pathSource = pathTarget = null;
+  showWorst = false;
+  commit({ ...doc, ...g, method, insideOnly: kind === 'polygon' ? true : doc.insideOnly });
+  cam.fit(doc.points);
+  redraw();
+});
+
+$('undo').addEventListener('click', () => { if (history.undo()) { doc = history.current; stopAnimation(); recompute(); autosave(); } });
+$('redo').addEventListener('click', () => { if (history.redo()) { doc = history.current; stopAnimation(); recompute(); autosave(); } });
+$('clear').addEventListener('click', () => {
+  ov.pathSource = pathTarget = null;
+  endChain();
+  commit({ ...doc, points: [], constraints: [] });
+});
+$('fit').addEventListener('click', () => { cam.fit(doc.points); redraw(); });
+$<HTMLInputElement>('showCircles').addEventListener('change', (e) => { ov.showCircumcircle = (e.target as HTMLInputElement).checked; redraw(); });
+$<HTMLInputElement>('showLabels').addEventListener('change', (e) => { ov.showLabels = (e.target as HTMLInputElement).checked; redraw(); });
+
+$('openBtn').addEventListener('click', () => $<HTMLInputElement>('openFile').click());
+$<HTMLInputElement>('openFile').addEventListener('change', async (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const { doc: opened, note } = parseDocument(new Uint8Array(await file.arrayBuffer()));
+    ov.pathSource = pathTarget = null;
+    commit(opened);
+    cam.fit(doc.points);
+    flash(note);
+  } catch (err) {
+    flash(`Could not open ${file.name}: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+});
+$('saveJson').addEventListener('click', () => download('triangulation.json', toJson(doc), 'application/json'));
+$('exportSvg').addEventListener('click', () => download('triangulation.svg', toSvg(doc, result, ov.path), 'image/svg+xml'));
+$('exportPng').addEventListener('click', () => canvas.toBlob((b) => b && download('triangulation.png', b, 'image/png')));
+
+function flash(text: string, isError = false): void {
+  const el = isError ? $('error') : $('status');
+  el.hidden = false;
+  el.textContent = text;
+  setTimeout(() => refreshUi(), 4000);
+}
+
+// ---------------------------------------------------------------------------
+// Persistence and layout
+// ---------------------------------------------------------------------------
+
+function autosave(): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, toJson(doc));
+  } catch {
+    /* storage full or unavailable: ignore */
+  }
+}
+
+function loadAutosave(): DocState | null {
+  try {
+    const s = localStorage.getItem(STORAGE_KEY);
+    return s ? parseDocument(new TextEncoder().encode(s)).doc : null;
+  } catch {
+    return null;
+  }
+}
+
+let firstLayout = true;
+new ResizeObserver(() => {
+  const dpr = window.devicePixelRatio || 1;
+  const { clientWidth: w, clientHeight: h } = canvas;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  cam.width = w;
+  cam.height = h;
+  if (firstLayout) {
+    cam.fit(doc.points.length ? doc.points : [{ x: 0, y: 0 }, { x: 1000, y: 800 }]);
+    firstLayout = false;
+  }
+  redraw();
+}).observe(canvas);
+
+recompute();
