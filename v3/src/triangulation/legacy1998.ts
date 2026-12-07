@@ -127,6 +127,8 @@ export class Doc1998 {
   readonly constraints: Link[] = [];
   edges: Link[] = [];
   observer: Observer1998 | null = null;
+  /** Every triangle the Delaunay loop accepted (not in the 1998 program: kept for display). */
+  readonly accepted: [Node, Node, Node][] = [];
 
   /** Plot points with the left button: m_CTDNodes.Add (IDs 0..n-1). */
   constructor(points: readonly { x: number; y: number }[]) {
@@ -160,6 +162,7 @@ export class Doc1998 {
             }
           }
           if (free) {
+            this.accepted.push([points[i]!, points[j]!, points[k]!]);
             this.edges.push(link(points[i]!, points[j]!), link(points[j]!, points[k]!), link(points[i]!, points[k]!));
             this.observer?.step('No other point is inside the circle through these three points: add the triangle', {
               triangle: [points[i]!, points[j]!, points[k]!], edges: this.edges,
@@ -426,6 +429,11 @@ export interface Legacy1998Result {
   readonly edges: [number, number][];
   /** The spanning ratio as the 1998 program computed it, or null if skipped (too many points). */
   readonly reportedRatio: number | null;
+  /**
+   * Triangles the 1998 Delaunay loop accepted whose three edges are all in the result
+   * (empty for the greedy methods). Where its circle test let edges cross, these overlap.
+   */
+  readonly acceptedTriangles: [number, number, number][];
 }
 
 /**
@@ -503,8 +511,20 @@ export function triangulate1998(
     }
   }
   edges.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const acceptedTriangles: [number, number, number][] = [];
+  const seenTri = new Set<string>();
+  for (const t of doc.accepted) {
+    const ids = t.map((n) => index.get(`${n.x},${n.y}`));
+    if (ids.some((v) => v === undefined)) continue;
+    const [a, b, c] = (ids as number[]).sort((p, q) => p - q) as [number, number, number];
+    if (a === b || b === c || !seen.has(`${a},${b}`) || !seen.has(`${b},${c}`) || !seen.has(`${a},${c}`)) continue;
+    const key = `${a},${b},${c}`;
+    if (seenTri.has(key)) continue;
+    seenTri.add(key);
+    acceptedTriangles.push([a, b, c]);
+  }
   const reportedRatio = usePoints.length >= 2 && usePoints.length <= reportRatioUpTo ? doc.spanningRatio(true) : null;
-  return { edges, reportedRatio };
+  return { edges, reportedRatio, acceptedTriangles };
 }
 
 function constrained(method: Legacy1998Method): boolean {

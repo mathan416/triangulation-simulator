@@ -5,6 +5,7 @@
 
 import { buildGraph, graphDilation, straightReference, type DilationReport, type Graph, type Reference } from '../analysis/paths.ts';
 import { visibilityGraph, visibilityReference } from '../analysis/visibility.ts';
+import { convexHull } from '../geometry/hull.ts';
 import { edgesOfTriangles, euclidean } from '../geometry/points.ts';
 import { triangleQuality } from '../analysis/quality.ts';
 import { interpolationError, terrainFunction } from '../analysis/terrain.ts';
@@ -39,6 +40,11 @@ export interface ComputeResult {
   readonly notes: [string, string][];
   /** Not an error, but the result is probably not what the user expects (e.g. empty). */
   readonly warning: string | null;
+  /**
+   * Share of the convex hull covered by no triangle (1998 methods only; null otherwise).
+   * The 1998 program can leave holes: its circle test and edge clean-up drop real edges.
+   */
+  readonly gaps: number | null;
 }
 
 /** Above these sizes a method is too slow to recompute on every mouse move. */
@@ -70,6 +76,7 @@ export function compute(doc: DocState, options: ComputeOptions = {}): ComputeRes
   resetPredicateStats();
   let edges: Edge[] = [], triangles: Triangle[] = [], constrainedEdges: Edge[] = [], duplicates: number[] = [];
   let error: string | null = null;
+  let gaps: number | null = null;
   const notes: [string, string][] = [];
   const limit = LIMITS[method];
   try {
@@ -109,8 +116,10 @@ export function compute(doc: DocState, options: ComputeOptions = {}): ComputeRes
       case 'greedy-constrained-1998': {
         const legacy = triangulate1998(points, constraints, LEGACY[method]);
         edges = legacy.edges;
-        triangles = facesOfPlanarGraph(points, edges, 3);
+        triangles = withAccepted(points, facesOfPlanarGraph(points, edges, 3), legacy.acceptedTriangles);
         if (method === 'cdt-1998' || method === 'greedy-constrained-1998') constrainedEdges = constraints.map(([a, b]): Edge => (a < b ? [a, b] : [b, a]));
+        gaps = uncoveredShare(points, triangles);
+        if (gaps > 0) notes.push(['Area with no triangle', `${gaps < 0.001 ? '<0.1' : (gaps * 100).toFixed(1)}% of the hull`]);
         const crossings = countCrossings(points, edges);
         notes.push(['Crossing edges', crossings ? `${crossings} pair${crossings === 1 ? '' : 's'}` : 'none']);
         notes.push(['Spanning ratio (as the 1998 program reported it)', legacy.reportedRatio === null ? 'over 150 points: skipped' : legacy.reportedRatio.toFixed(5)]);
@@ -134,6 +143,7 @@ export function compute(doc: DocState, options: ComputeOptions = {}): ComputeRes
     graph: buildGraph(points, edges, options.use3D && doc.heights ? doc.heights : undefined),
     reference: makeReference(doc, options),
     notes: notes.concat(terrainNotes(doc, triangles)),
+    gaps,
     warning: explainEmpty(doc, triangles.length, error),
   };
 }
@@ -195,6 +205,58 @@ function terrainNotes(doc: DocState, triangles: readonly Triangle[]): [string, s
   const f = terrainFunction(doc.terrain.kind, doc.terrain.seed);
   const e = interpolationError(doc.points, doc.heights, triangles, f, 70);
   return [['Height error (RMS)', e.rms.toFixed(2)], ['Height error (max)', e.max.toFixed(2)]];
+}
+
+/**
+ * Faces of the 1998 result, plus the triangles its Delaunay loop accepted. Where the
+ * truncated circle test kept crossing edges the edges are not a planar mesh and the
+ * face search skips those areas; the accepted triangles cover them (overlapping).
+ * Counter-clockwise, like every other result.
+ */
+/** Share of the convex hull not covered by any triangle, estimated on a fine grid. */
+function uncoveredShare(points: readonly Point[], triangles: readonly Triangle[]): number {
+  const hull = convexHull(points);
+  if (hull.length < 3) return 0;
+  const H = hull.map((i) => points[i]!);
+  const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const xs = H.map((p) => p.x), ys = H.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  // Triangle corners and bounding boxes, for a quick reject.
+  const T = triangles.map(([a, b, c]) => {
+    const A = points[a]!, B = points[b]!, C = points[c]!;
+    return { A, B, C, lx: Math.min(A.x, B.x, C.x), hx: Math.max(A.x, B.x, C.x), ly: Math.min(A.y, B.y, C.y), hy: Math.max(A.y, B.y, C.y) };
+  });
+  const N = 160;
+  let inside = 0, missed = 0;
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const q = { x: x0 + ((x1 - x0) * (i + 0.5)) / N, y: y0 + ((y1 - y0) * (j + 0.5)) / N };
+      if (!H.every((p, k) => cross(p, H[(k + 1) % H.length]!, q) > 0)) continue;
+      inside++;
+      const hit = T.some((t) => {
+        if (q.x < t.lx || q.x > t.hx || q.y < t.ly || q.y > t.hy) return false;
+        const s1 = cross(t.A, t.B, q), s2 = cross(t.B, t.C, q), s3 = cross(t.C, t.A, q);
+        return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
+      });
+      if (!hit) missed++;
+    }
+  }
+  return inside ? missed / inside : 0;
+}
+
+function withAccepted(points: readonly Point[], faces: Triangle[], accepted: readonly [number, number, number][]): Triangle[] {
+  const key = (t: readonly number[]) => [...t].sort((p, q) => p - q).join(',');
+  const have = new Set(faces.map(key));
+  const out = [...faces];
+  for (const t of accepted) {
+    if (have.has(key(t))) continue;
+    const [a, b, c] = t, A = points[a]!, B = points[b]!, C = points[c]!;
+    const o = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x);
+    if (o === 0) continue;
+    out.push(o > 0 ? [a, b, c] : [a, c, b]);
+    have.add(key(t));
+  }
+  return out;
 }
 
 /** Turn an error from the algorithms into a sentence for the user. */

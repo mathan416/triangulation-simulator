@@ -34,6 +34,8 @@ export const BLUE = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#17
 export const ORANGE = ['#fde7da', '#fbc9ab', '#f8a578', '#f47230', '#d4581c', '#a94313', '#7a2f0c'];
 export const CATEGORICAL = { first: '#257de0', second: '#f47230' };
 export const NOT_CONNECTED = '#a3a3a3';
+/** Neutral fill for "the same in both" (difference): recedes behind the categorical colours. */
+export const SAME = '#e4e0d7';
 
 export interface Legend {
   readonly title: string;
@@ -70,6 +72,17 @@ export interface ShadingContext {
 const VERTEX_STRETCH_LIMIT = 400;
 
 export function computeShading(ctx: ShadingContext): Shading {
+  const s = shade(ctx);
+  // The 1998 methods can leave holes: say so, or blank areas look like a shading fault.
+  const gaps = ctx.result.gaps;
+  if (gaps && s.triangleFill && s.legend) {
+    const hole = 'Blank areas: the 1998 program left no triangle there';
+    return { ...s, legend: { ...s.legend, note: s.legend.note ? `${s.legend.note} · ${hole}` : hole } };
+  }
+  return s;
+}
+
+function shade(ctx: ShadingContext): Shading {
   const { mode, doc, result } = ctx;
   const P = doc.points;
   const tris = result.triangles;
@@ -93,10 +106,10 @@ export function computeShading(ctx: ShadingContext): Shading {
     }
 
     case 'stretch-from': {
-      const s = ctx.source;
-      if (s === null || !P[s]) {
-        return { ...NO_SHADING, legend: { title: 'Spanning ratio from a point', note: 'Choose a start point with the Shortest path tool.' } };
-      }
+      // Until a start point is chosen, start from the point nearest the middle.
+      const chosen = ctx.source !== null && !!P[ctx.source];
+      const s = chosen ? ctx.source! : centralPoint(P);
+      if (s === null) return { ...NO_SHADING, legend: { title: 'Spanning ratio from a point', note: 'No points.' } };
       const tree = dijkstra(result.graph, s);
       const ref = result.reference.distancesFrom(s);
       const value = P.map((_, v) => (v === s ? 1 : tree.dist[v]! / Math.max(ref[v]!, 1e-12)));
@@ -115,7 +128,9 @@ export function computeShading(ctx: ShadingContext): Shading {
           title: `Spanning ratio from point ${s}${against(ctx)}${ctx.use3D ? ', 3D distances' : ''}`,
           ramp: { colors: BLUE, from: '1.00', to: hi.toFixed(2) },
           swatches: unreachable ? [{ color: NOT_CONNECTED, label: 'not connected' }] : undefined,
-          note: 'each triangle shows the average of its corners',
+          note: chosen
+            ? 'each triangle shows the average of its corners'
+            : 'each triangle shows the average of its corners · starting from the middle point: choose another with the Shortest path tool',
         },
       };
     }
@@ -157,10 +172,10 @@ export function computeShading(ctx: ShadingContext): Shading {
       const theirs = new Set(other.triangles.map(key));
       const mine = new Set(result.edges.map(([a, b]) => `${a},${b}`));
       const theirEdges = new Set(other.edges.map(([a, b]) => `${a},${b}`));
-      const fill = tris.map((t) => (theirs.has(key(t)) ? null : CATEGORICAL.second));
+      const fill = tris.map((t) => (theirs.has(key(t)) ? SAME : CATEGORICAL.second));
       const extra = other.edges.filter(([a, b]) => !mine.has(`${a},${b}`));
       const own = result.edges.filter(([a, b]) => !theirEdges.has(`${a},${b}`));
-      const differing = fill.filter((f) => f !== null).length;
+      const differing = fill.filter((f) => f !== SAME).length;
       const mineTris = new Set(tris.map(key));
       const missing = other.triangles.filter((t) => !mineTris.has(key(t))).length;
       return {
@@ -173,6 +188,7 @@ export function computeShading(ctx: ShadingContext): Shading {
           swatches: [
             { color: CATEGORICAL.second, label: `triangles and edges only in ${short(thisName)}` },
             { color: CATEGORICAL.first, label: `edges only in ${short(otherName)}`, dashed: true },
+            { color: SAME, label: 'triangles in both' },
           ],
           note: `${differing} of ${tris.length} triangles not in ${short(otherName)}; ${missing} of its ${other.triangles.length} missing here`,
         },
@@ -196,6 +212,18 @@ export function computeShading(ctx: ShadingContext): Shading {
     }
   }
   return NO_SHADING;
+}
+
+/** Index of the point nearest the centre of the points' bounding box, or null. */
+function centralPoint(P: readonly Point[]): number | null {
+  if (!P.length) return null;
+  const xs = P.map((p) => p.x), ys = P.map((p) => p.y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  let best = 0;
+  for (let i = 1; i < P.length; i++) {
+    if ((P[i]!.x - cx) ** 2 + (P[i]!.y - cy) ** 2 < (P[best]!.x - cx) ** 2 + (P[best]!.y - cy) ** 2) best = i;
+  }
+  return best;
 }
 
 /** Contour lines of the current triangulated surface, or null if there are no heights. */

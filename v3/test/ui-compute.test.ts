@@ -152,3 +152,41 @@ test('generated polygons are always simple, at any size', async () => {
     }
   }
 });
+
+test('shading has something to fill everywhere for modern methods; 1998 holes are reported', async () => {
+  const { computeShading } = await import('../src/ui/shading.ts');
+  for (const kind of ['uniform', 'grid', 'circle'] as const) {
+    const g = generate(kind, 60, 4);
+    for (const id of ['delaunay-dc', 'delaunay-bw', 'delaunay-flip', 'greedy', 'cdt'] as const) {
+      const r = compute({ ...emptyDoc(id), ...g, constraints: [] });
+      assert.equal(r.gaps, null, id);
+      const s = computeShading({ mode: 'quality', doc: { ...emptyDoc(id), ...g }, result: r, source: null, compareWith: 'greedy', use3D: false });
+      assert.equal(s.triangleFill?.length, r.triangles.length, id);
+      assert.ok(s.triangleFill!.every((c) => c !== null), `${id} on ${kind}: every triangle gets a colour`);
+    }
+  }
+  // The grid is all ties: the 1998 Delaunay keeps crossing diagonals and loses edges in its clean-up.
+  const g = generate('grid', 80, 1);
+  const doc = { ...emptyDoc('delaunay-1998'), ...g };
+  const r = compute(doc);
+  assert.ok(r.gaps !== null && r.gaps > 0 && r.gaps < 0.3, `gaps ${r.gaps}`);
+  assert.ok(r.notes.some(([k]) => k === 'Area with no triangle'));
+  const s = computeShading({ mode: 'quality', doc, result: r, source: null, compareWith: 'greedy', use3D: false });
+  assert.match(s.legend?.note ?? '', /Blank areas: the 1998 program left no triangle there/);
+  // On ordinary random points almost all of the hull is covered.
+  const u = compute({ ...emptyDoc('delaunay-1998'), ...generate('uniform', 80, 2) });
+  assert.ok((u.gaps ?? 0) < 0.01, `uniform gaps ${u.gaps}`);
+});
+
+test('"spanning ratio from a point" and "difference" shade every triangle', async () => {
+  const { computeShading } = await import('../src/ui/shading.ts');
+  const doc = { ...emptyDoc('delaunay-dc'), ...generate('uniform', 50, 3) };
+  const result = compute(doc);
+  for (const mode of ['stretch-from', 'difference'] as const) {
+    const s = computeShading({ mode, doc, result, source: null, compareWith: 'greedy', use3D: false });
+    assert.equal(s.triangleFill?.length, result.triangles.length, mode);
+    assert.ok(s.triangleFill!.every((c) => c !== null), mode);
+  }
+  const s = computeShading({ mode: 'stretch-from', doc, result, source: null, compareWith: 'greedy', use3D: false });
+  assert.match(s.legend?.note ?? '', /starting from the middle point/);
+});
