@@ -180,6 +180,22 @@ spanning ratio for constricted triangulations.
 
 (The original 1990s URLs are omitted; none is still live.)
 
+## Notes on the results (2026)
+
+The original source was later recovered (`../v1/source/`) and its algorithms ported faithfully, bugs
+included (`../v1/port/`). Run on random point sets like the thesis's:
+
+- The unconstrained results agree with a correct computation: Delaunay about 1.36–1.38 and Greedy
+  about 1.50–1.53 at 100–200 points.
+- The 1998 Delaunay occasionally misses an edge (its circle test uses truncated integer centres),
+  and because the spanning ratio is a maximum over all pairs, one missing edge can dominate it.
+- In the constrained algorithms, edges re-triangulated around a constraint are recorded between the
+  wrong nodes in the shortest-path matrix. This inflates the ratio when a constraint cuts across the
+  triangulation; when constraints lie along existing edges nothing changes, and the ratio falls as
+  constraints are added, exactly the trend reported here. The thesis's values show no sign of the
+  bug, so its constraints most likely lay along existing edges, but without the Appendix A data sets
+  this cannot be confirmed.
+
 ## Appendix C: Software (as submitted)
 
 Three diskettes accompanied the report:
@@ -194,4 +210,5 @@ Three diskettes accompanied the report:
 > before the report. It has no spanning-ratio dialog (`SpanningDlg`) and still uses the bubble sort the
 > report says was replaced, so it is an earlier build than the one that produced the results above.
 > The class list in `TriangDoc.cpp` matches what was recovered by decompilation in `reconstructed/`.
-> If disk 3 turns up, it would hold the final source.
+> The source (dated up to 31 March 1998) and both manuals were later found on a diskette labelled
+> Disk 2, and are in `../v1/`.

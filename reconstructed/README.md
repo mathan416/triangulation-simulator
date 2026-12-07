@@ -7,7 +7,8 @@ Iain J.R. Bennett; academic advisor Prosenjit K. Bose.
 The thesis this program was written for, *A Comparison of the Spanning Ratio of Delaunay and Greedy
 Triangulations*, is transcribed in `../docs/thesis.md`. Its Appendix C lists the original source files
 (`TriangDoc.cpp`, `TriangView.cpp`, `TriangDlg.cpp`, `DistanceDlg.cpp`, `SpanningDlg.cpp`, …); this
-executable predates the final build and has no spanning-ratio dialog. The thesis itself already
+executable predates the final build and has no spanning-ratio dialog. The original source has since
+been recovered (`../v1/source/`); `notes/E_original_comparison.md` compares it with this decompilation. The thesis itself already
 reported the Delaunay crossing/missing-edge problem (section 2.1.1) and the constrained-Delaunay
 failure on convex regions (Fig. 2.1) that this analysis traces to specific code.
 

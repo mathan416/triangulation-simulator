@@ -1,0 +1,3 @@
+v1/source/** -text
+*.png binary
+*.gif binary

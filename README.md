@@ -67,6 +67,7 @@ triangles where two methods disagree. Height error on smooth terrains, 300 rando
 | `Triang1` | A document saved by v1: four points and their Delaunay triangulation |
 | `docs/thesis.md` | The thesis: abstract, method, results tables, conclusion and references, transcribed from the printed copy |
 | `reconstructed/` | v1 source recovered by decompiling `Triang.exe`, with a bug analysis (`README.md`, `notes/`) |
+| `v1/` | **The original 1998 source and documentation**, recovered from the project diskette, with the user manual's screenshots and a faithful port of the algorithms (`v1/README.md`) |
 | `v2/` | **v2.0**: exact-arithmetic TypeScript library + interactive browser app (`v2/README.md`) |
 | `v3/` | **v3.0** (current): v2 plus shading, terrain and the 3D view (`v3/README.md`) |
 

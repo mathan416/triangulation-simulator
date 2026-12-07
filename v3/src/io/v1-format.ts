@@ -4,7 +4,8 @@
  * Layout (MFC CArchive, little-endian), reverse-engineered from
  * CTriangDoc::Serialize @0x404416:
  *
- *   WORD   file version / state          (doc+0xFC)
+ *   WORD   triangulation method, m_algorithm (doc+0xFC); the final 1998 build adds a
+ *          pen-width word after it, so its files differ from this March-build format
  *   WORD   mode: 1 = Triangulate, 0 = Shortest Path   (doc+0x54)
  *   CNodeArray:
  *     WORD   node counter
