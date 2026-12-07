@@ -12,8 +12,7 @@ distance, i.e. its dilation / stretch factor).
 
 | Path | What |
 |---|---|
-| `Triang.exe` | **v1.0** (4 March 1998), Windows / MFC 4.0. The original source is lost. |
-| `MFC40D.DLL` | MFC runtime shipped alongside v1 (Microsoft redistributable) |
+| `Triang.exe` | **v1.0** (4 March 1998), Windows / MFC 4.0. The original source is lost. Needs the MFC 4.0 runtime (`MFC40.DLL`, `MSVCRT40.DLL`), which is not included here. |
 | `Triang1` | A document saved by v1: four points and their Delaunay triangulation |
 | `reconstructed/` | v1 source recovered by decompiling `Triang.exe`, with a bug analysis (`README.md`, `notes/`) |
 | `v2/` | **v2**: exact-arithmetic TypeScript library + interactive browser app (`v2/README.md`) |
