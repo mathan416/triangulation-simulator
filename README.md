@@ -27,10 +27,10 @@ path along edges (purple) round its end: 294 units, a dilation of 5.34.*
 
 ## Version 3: shading and terrain
 
-![A Delaunay triangulation of rolling hills, shaded by triangle quality, spinning in the 3D view](docs/images/v3-spin.gif)
+![A Delaunay triangulation of rolling hills, shaded by elevation, spinning in the 3D view](docs/images/v3-spin.gif)
 
-*The 3D view spinning: 46 points on rolling hills, Delaunay-triangulated and shaded by triangle
-quality (darker = smaller smallest angle).*
+*The 3D view spinning: 46 points on rolling hills, Delaunay-triangulated and shaded by elevation,
+hill-shaded from the north-west.*
 
 | | |
 |---|---|

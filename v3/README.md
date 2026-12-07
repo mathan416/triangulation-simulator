@@ -5,7 +5,7 @@ A rewrite of the 1998 Carleton honours project (*Triangulation Simulator v1.0*,
 browser app. Version 3 adds shading, terrain and a 3D view to version 2 (`../v2/`).
 See `../reconstructed/` for the decompiled v1 and its bug analysis.
 
-![Rolling hills, shaded by triangle quality, spinning in the 3D view](../docs/images/v3-spin.gif)
+![Rolling hills, shaded by elevation, spinning in the 3D view](../docs/images/v3-spin.gif)
 
 More screenshots in the [project README](../README.md#gallery).
 
