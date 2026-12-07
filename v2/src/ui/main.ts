@@ -1,5 +1,7 @@
 import { shortestPath, type DilationReport } from '../analysis/paths.ts';
 import { edgesConflict } from '../geometry/segments.ts';
+import { voronoiEdges } from '../analysis/voronoi.ts';
+import { delaunayDivideAndConquer } from '../triangulation/delaunay-divide-conquer.ts';
 import type { Point, Triangle } from '../geometry/types.ts';
 import { animationSupport, compute, dilation, recordFrames, type ComputeResult, type Frame } from './compute.ts';
 import { download, parseDocument, toJson } from './io.ts';
@@ -37,8 +39,9 @@ let showWorst = false;
 
 const ov: Overlay = {
   hoverPoint: null, hoverTriangle: null, showCircumcircle: true, showLabels: false,
-  chainFrom: null, cursor: null, pathSource: null, path: [], worstPair: null, frame: null,
+  chainFrom: null, cursor: null, pathSource: null, path: [], worstPair: null, frame: null, voronoi: null,
 };
+let showVoronoi = false;
 let chainStart: number | null = null;
 let pathTarget: number | null = null;
 
@@ -60,10 +63,22 @@ function commit(next: DocState, opts: { coalesce?: boolean; record?: boolean } =
 function recompute(): void {
   result = compute(doc);
   ov.hoverTriangle = null;
+  refreshVoronoi();
   dil = doc.points.length <= AUTO_DILATION_LIMIT && result.edges.length ? dilation(result) : null;
   refreshPath();
   refreshUi();
   redraw();
+}
+
+/** The Voronoi diagram depends only on the points: use the result if it is Delaunay, else compute one. */
+function refreshVoronoi(): void {
+  if (!showVoronoi) {
+    ov.voronoi = null;
+    return;
+  }
+  const isDelaunay = ['delaunay-dc', 'delaunay-bw', 'delaunay-flip'].includes(doc.method) && !result.error;
+  const dt = isDelaunay ? result : delaunayDivideAndConquer(doc.points);
+  ov.voronoi = voronoiEdges(doc.points, dt.triangles, dt.edges);
 }
 
 function refreshPath(): void {
@@ -111,6 +126,7 @@ function refreshUi(): void {
     `<dt>Triangles</dt><dd>${result.triangles.length}</dd>` +
     `<dt>Smallest angle</dt><dd>${result.minAngle === null ? '—' : fmt(result.minAngle, 2) + '°'}</dd>` +
     `<dt>Total edge length</dt><dd>${fmt(result.totalLength, 0)}</dd>` +
+    result.notes.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('') +
     `<dt>Time</dt><dd>${fmt(result.ms, 2)} ms</dd>` +
     `<dt>Exact-arithmetic fallbacks</dt><dd>${result.exactFallbacks}</dd>`;
 
@@ -480,6 +496,11 @@ $('clear').addEventListener('click', () => {
 });
 $('fit').addEventListener('click', () => { cam.fit(doc.points); redraw(); });
 $<HTMLInputElement>('showCircles').addEventListener('change', (e) => { ov.showCircumcircle = (e.target as HTMLInputElement).checked; redraw(); });
+$<HTMLInputElement>('showVoronoi').addEventListener('change', (e) => {
+  showVoronoi = (e.target as HTMLInputElement).checked;
+  refreshVoronoi();
+  redraw();
+});
 $<HTMLInputElement>('showLabels').addEventListener('change', (e) => { ov.showLabels = (e.target as HTMLInputElement).checked; redraw(); });
 
 $('openBtn').addEventListener('click', () => $<HTMLInputElement>('openFile').click());

@@ -25,6 +25,7 @@ import { canonicalTriangles, edgesOfTriangles, preparePoints } from '../geometry
 import { inCircle, orient } from '../geometry/predicates.ts';
 import type { Edge, Point, Triangle, Triangulation } from '../geometry/types.ts';
 import { delaunayDivideAndConquer } from './delaunay-divide-conquer.ts';
+import { TriMesh } from './mesh.ts';
 
 export interface ConstrainedTriangulation extends Triangulation {
   /** The constraints as they appear in the result (split at points they pass through). */
@@ -92,60 +93,6 @@ export function constrainedDelaunay(
   triangles = canonicalTriangles(triangles);
 
   return { edges: edgesOfTriangles(triangles), triangles, duplicates, constrainedEdges: segments };
-}
-
-// ---------------------------------------------------------------------------
-// Triangle mesh keyed by directed edges: apex(a, b) = c  for each CCW triangle (a, b, c).
-// ---------------------------------------------------------------------------
-
-class TriMesh {
-  private readonly apex = new Map<number, number>();
-  private readonly around = new Map<number, Set<number>>();
-  private readonly n: number;
-  constructor(n: number) {
-    this.n = n;
-  }
-
-  key(a: number, b: number): number {
-    return a * this.n + b;
-  }
-  apexOf(a: number, b: number): number | undefined {
-    return this.apex.get(this.key(a, b));
-  }
-  hasEdge(a: number, b: number): boolean {
-    return this.apex.has(this.key(a, b)) || this.apex.has(this.key(b, a));
-  }
-  neighbours(a: number): Iterable<number> {
-    return this.around.get(a) ?? [];
-  }
-  add(a: number, b: number, c: number): void {
-    this.apex.set(this.key(a, b), c);
-    this.apex.set(this.key(b, c), a);
-    this.apex.set(this.key(c, a), b);
-    for (const [x, y] of [[a, b], [b, c], [c, a]] as const) {
-      (this.around.get(x) ?? this.around.set(x, new Set()).get(x)!).add(y);
-      (this.around.get(y) ?? this.around.set(y, new Set()).get(y)!).add(x);
-    }
-  }
-  remove(a: number, b: number, c: number): void {
-    this.apex.delete(this.key(a, b));
-    this.apex.delete(this.key(b, c));
-    this.apex.delete(this.key(c, a));
-    for (const [x, y] of [[a, b], [b, c], [c, a]] as const) {
-      if (!this.hasEdge(x, y)) {
-        this.around.get(x)?.delete(y);
-        this.around.get(y)?.delete(x);
-      }
-    }
-  }
-  triangles(): Triangle[] {
-    const out: Triangle[] = [];
-    for (const [k, c] of this.apex) {
-      const a = Math.floor(k / this.n), b = k % this.n;
-      if (a < b && a < c) out.push([a, b, c]);
-    }
-    return out;
-  }
 }
 
 /**

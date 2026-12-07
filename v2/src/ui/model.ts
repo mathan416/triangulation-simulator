@@ -4,14 +4,16 @@ export type Method =
   | 'none'
   | 'delaunay-bw'
   | 'delaunay-dc'
+  | 'delaunay-flip'
   | 'cdt'
   | 'greedy'
   | 'greedy-constrained'
   | 'ear-clipping';
 
 export const METHODS: { id: Method; label: string; hint: string }[] = [
-  { id: 'delaunay-dc', label: 'Delaunay — divide & conquer', hint: 'Guibas–Stolfi, O(n log n)' },
+  { id: 'delaunay-dc', label: 'Delaunay — divide & conquer', hint: 'Guibas–Stolfi, O(n log n); animate to watch the merges' },
   { id: 'delaunay-bw', label: 'Delaunay — Bowyer–Watson', hint: 'Incremental insertion; animate to watch each cavity' },
+  { id: 'delaunay-flip', label: 'Delaunay — edge flipping (Lawson)', hint: 'Sweep triangulation, then flip illegal edges until none remain' },
   { id: 'cdt', label: 'Constrained Delaunay', hint: 'Draw constraints with the Constraint tool' },
   { id: 'greedy', label: 'Greedy', hint: 'Shortest non-crossing edges first, O(n³)' },
   { id: 'greedy-constrained', label: 'Constrained Greedy', hint: 'Greedy that keeps every constraint' },

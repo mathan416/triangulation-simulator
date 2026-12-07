@@ -36,6 +36,8 @@ class QuarterEdge {
 
 class Mesh {
   readonly edges: QuarterEdge[] = [];
+  onAdd: ((a: number, b: number) => void) | null = null;
+  onDelete: ((a: number, b: number) => void) | null = null;
 
   makeEdge(org: number, dest: number): QuarterEdge {
     const q = [new QuarterEdge(), new QuarterEdge(), new QuarterEdge(), new QuarterEdge()] as const;
@@ -51,6 +53,7 @@ class Mesh {
     q[0].org = org;
     q[2].org = dest;
     this.edges.push(q[0]);
+    this.onAdd?.(org, dest);
     return q[0];
   }
 
@@ -74,10 +77,21 @@ class Mesh {
     this.splice(e, e.oprev);
     this.splice(e.sym, e.sym.oprev);
     e.quad.deleted = true;
+    this.onDelete?.(e.org, e.dest);
   }
 }
 
-export function delaunayDivideAndConquer(points: readonly Point[]): Triangulation {
+export interface DivideAndConquerObserver {
+  /** About to merge the triangulations of `left` and `right` (point indices, each sorted by x). */
+  onMergeStart?(left: readonly number[], right: readonly number[]): void;
+  /** An edge was created. `stage`: in a 2–3 point base case, the lower tangent, or while zipping. */
+  onAddEdge?(a: number, b: number, stage: 'base' | 'tangent' | 'merge'): void;
+  /** An edge of one half was deleted during a merge (it failed the in-circle test). */
+  onDeleteEdge?(a: number, b: number): void;
+  onMergeEnd?(points: readonly number[]): void;
+}
+
+export function delaunayDivideAndConquer(points: readonly Point[], observer?: DivideAndConquerObserver): Triangulation {
   const { unique, duplicates } = preparePoints(points);
   const ids = [...unique].sort((i, j) => compareXY(points[i]!, points[j]!));
   const P = (k: number) => points[ids[k]!]!;
@@ -85,6 +99,12 @@ export function delaunayDivideAndConquer(points: readonly Point[]): Triangulatio
   if (n < 2) return { edges: [], triangles: [], duplicates };
 
   const mesh = new Mesh();
+  let stage: 'base' | 'tangent' | 'merge' = 'base';
+  if (observer) {
+    mesh.onAdd = (a, b) => observer.onAddEdge?.(ids[a]!, ids[b]!, stage);
+    mesh.onDelete = (a, b) => observer.onDeleteEdge?.(ids[a]!, ids[b]!);
+  }
+  const range = (lo: number, hi: number) => ids.slice(lo, hi);
   const ccw = (a: number, b: number, c: number) => orient(P(a), P(b), P(c)) > 0;
   const rightOf = (x: number, e: QuarterEdge) => ccw(x, e.dest, e.org);
   const leftOf = (x: number, e: QuarterEdge) => ccw(x, e.org, e.dest);
@@ -93,6 +113,7 @@ export function delaunayDivideAndConquer(points: readonly Point[]): Triangulatio
   /** Triangulate sorted points [lo, hi). Returns [ccw hull edge out of leftmost, cw hull edge out of rightmost]. */
   const build = (lo: number, hi: number): [QuarterEdge, QuarterEdge] => {
     const count = hi - lo;
+    stage = 'base';
     if (count === 2) {
       const a = mesh.makeEdge(lo, lo + 1);
       return [a, a.sym];
@@ -115,6 +136,8 @@ export function delaunayDivideAndConquer(points: readonly Point[]): Triangulatio
     const mid = lo + Math.floor(count / 2);
     let [ldo, ldi] = build(lo, mid);
     let [rdi, rdo] = build(mid, hi);
+    observer?.onMergeStart?.(range(lo, mid), range(mid, hi));
+    stage = 'tangent';
 
     // Lower common tangent of the two halves.
     for (;;) {
@@ -124,6 +147,7 @@ export function delaunayDivideAndConquer(points: readonly Point[]): Triangulatio
     }
 
     let basel = mesh.connect(rdi.sym, ldi);
+    stage = 'merge';
     if (ldi.org === ldo.org) ldo = basel.sym;
     if (rdi.org === rdo.org) rdo = basel;
 
@@ -155,6 +179,7 @@ export function delaunayDivideAndConquer(points: readonly Point[]): Triangulatio
         basel = mesh.connect(basel.sym, lcand.sym);
       }
     }
+    observer?.onMergeEnd?.(range(lo, hi));
     return [ldo, rdo];
   };
 

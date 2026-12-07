@@ -16,7 +16,7 @@ test('every method computes without error on a polygon document', () => {
 });
 
 test('animations end in the same state as the computed result', () => {
-  for (const id of ['delaunay-bw', 'greedy', 'greedy-constrained', 'cdt', 'ear-clipping'] as const) {
+  for (const id of ['delaunay-bw', 'delaunay-dc', 'delaunay-flip', 'greedy', 'greedy-constrained', 'cdt', 'ear-clipping'] as const) {
     const doc = sample(id);
     const frames = recordFrames(doc);
     assert.ok(frames.length > 2, id);

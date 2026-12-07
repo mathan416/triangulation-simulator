@@ -10,6 +10,7 @@ import type { Edge, Point, Triangle } from '../geometry/types.ts';
 import { constrainedDelaunay } from '../triangulation/constrained-delaunay.ts';
 import { delaunayBowyerWatson } from '../triangulation/delaunay-bowyer-watson.ts';
 import { delaunayDivideAndConquer } from '../triangulation/delaunay-divide-conquer.ts';
+import { delaunayByFlipping } from '../triangulation/edge-flip.ts';
 import { earClipping } from '../triangulation/ear-clipping.ts';
 import { greedyTriangulation } from '../triangulation/greedy.ts';
 import type { DocState, Method } from './model.ts';
@@ -26,11 +27,14 @@ export interface ComputeResult {
   /** Smallest angle of any triangle, in degrees (Delaunay maximises this). */
   readonly minAngle: number | null;
   readonly graph: Graph;
+  /** Method-specific figures shown under Measurements, e.g. the number of flips. */
+  readonly notes: [string, string][];
 }
 
 /** Above these sizes a method is too slow to recompute on every mouse move. */
 export const LIMITS: Partial<Record<Method, number>> = {
   'delaunay-bw': 4000,
+  'delaunay-flip': 5000,
   greedy: 500,
   'greedy-constrained': 500,
   'ear-clipping': 3000,
@@ -42,6 +46,7 @@ export function compute(doc: DocState): ComputeResult {
   resetPredicateStats();
   let edges: Edge[] = [], triangles: Triangle[] = [], constrainedEdges: Edge[] = [], duplicates: number[] = [];
   let error: string | null = null;
+  const notes: [string, string][] = [];
   const limit = LIMITS[method];
   try {
     if (limit !== undefined && points.length > limit) {
@@ -56,6 +61,12 @@ export function compute(doc: DocState): ComputeResult {
       case 'delaunay-dc':
         ({ edges, triangles, duplicates } = delaunayDivideAndConquer(points));
         break;
+      case 'delaunay-flip': {
+        const r = delaunayByFlipping(points);
+        ({ edges, triangles, duplicates } = r);
+        notes.push(['Flips', String(r.flips)]);
+        break;
+      }
       case 'cdt':
         ({ edges, triangles, duplicates, constrainedEdges } = constrainedDelaunay(points, constraints, { insideOnly: doc.insideOnly }));
         break;
@@ -84,6 +95,7 @@ export function compute(doc: DocState): ComputeResult {
     totalLength: edges.reduce((s, [a, b]) => s + euclidean(points[a]!, points[b]!), 0),
     minAngle: minimumAngle(points, triangles),
     graph: buildGraph(points, edges),
+    notes,
   };
 }
 
@@ -120,11 +132,17 @@ export interface Frame {
   readonly focus?: number;
   /** Points already inserted (others drawn faded). */
   readonly inserted?: ReadonlySet<number>;
+  /** Draw this triangle's circumcircle (e.g. the circle that makes an edge illegal). */
+  readonly circle?: Triangle;
+  /** World x of a vertical dividing line (divide and conquer). */
+  readonly divider?: number;
   readonly caption: string;
 }
 
 export const ANIMATION_LIMITS: Partial<Record<Method, number>> = {
   'delaunay-bw': 400,
+  'delaunay-dc': 300,
+  'delaunay-flip': 300,
   cdt: 600,
   greedy: 120,
   'greedy-constrained': 120,
@@ -134,9 +152,7 @@ export const ANIMATION_LIMITS: Partial<Record<Method, number>> = {
 export function animationSupport(doc: DocState): string | null {
   const limit = ANIMATION_LIMITS[doc.method];
   if (limit === undefined) {
-    return doc.method === 'delaunay-dc'
-      ? 'Divide & conquer is not animated — choose Bowyer–Watson to watch Delaunay being built.'
-      : 'Nothing to animate.';
+    return 'Nothing to animate.';
   }
   if (doc.points.length > limit) return `Animation is limited to ${limit} points for this method.`;
   if (doc.points.length < 3) return 'Add at least 3 points.';
@@ -192,6 +208,83 @@ export function recordFrames(doc: DocState): Frame[] {
           });
         },
       });
+      break;
+    }
+    case 'delaunay-dc': {
+      const live = new Map<string, Edge>();
+      const k = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+      let active: Set<number> | undefined;
+      let divider: number | undefined;
+      const snapshot = () => [...live.values()];
+      delaunayDivideAndConquer(points, {
+        onMergeStart(left, right) {
+          active = new Set([...left, ...right]);
+          divider = (Math.max(...left.map((i) => points[i]!.x)) + Math.min(...right.map((i) => points[i]!.x))) / 2;
+          frames.push({
+            edges: snapshot(), inserted: active, divider,
+            caption: `Merge: left half (${left.length} points) and right half (${right.length} points), each already triangulated`,
+          });
+        },
+        onAddEdge(a, b, stage) {
+          live.set(k(a, b), [a, b]);
+          const caption =
+            stage === 'base' ? `Base case: connect ${a}–${b} (2 or 3 points are triangulated directly)`
+            : stage === 'tangent' ? `Lower common tangent ${a}–${b}: the first edge joining the halves`
+            : `Add cross edge ${a}–${b}: the next candidate whose circle is empty`;
+          frames.push({ edges: snapshot(), inserted: stage === 'base' ? undefined : active, divider: stage === 'base' ? undefined : divider, candidate: { edge: [a, b], accepted: true }, caption });
+        },
+        onDeleteEdge(a, b) {
+          live.delete(k(a, b));
+          frames.push({
+            edges: snapshot(), inserted: active, divider, candidate: { edge: [a, b], accepted: false },
+            caption: `Delete ${a}–${b}: it fails the in-circle test against the current cross edge, so it cannot be Delaunay after the merge`,
+          });
+        },
+        onMergeEnd(all) {
+          frames.push({ edges: snapshot(), inserted: new Set(all), caption: `Merged: ${all.length} points triangulated` });
+        },
+      });
+      break;
+    }
+    case 'delaunay-flip': {
+      const live = new Map<string, Triangle>();
+      let flips = 0;
+      delaunayByFlipping(points, {
+        observer: {
+          onSweepStep(p, created) {
+            for (const t of created) live.set(triKey(t), t);
+            frames.push({
+              edges: edgesOfTriangles([...live.values()]),
+              fills: created.map((tri) => ({ tri, role: 'added' as const })),
+              focus: p,
+              caption: `Sweep left to right: point ${p} joins every hull edge it can see (${created.length} triangle${created.length === 1 ? '' : 's'})`,
+            });
+          },
+          onStart() {
+            frames.push({ edges: edgesOfTriangles([...live.values()]), caption: 'Sweep done: a valid triangulation, but full of thin triangles. Now flip illegal edges.' });
+          },
+          onFlip([a, b], [c, d], before, after) {
+            flips++;
+            frames.push({
+              edges: edgesOfTriangles([...live.values()]),
+              fills: before.map((tri) => ({ tri, role: 'removed' as const })),
+              candidate: { edge: [a, b], accepted: false },
+              circle: before[0],
+              focus: d,
+              caption: `Edge ${a}–${b} is illegal: point ${d} lies inside the circumcircle of ${a}, ${b}, ${c}`,
+            });
+            for (const t of before) live.delete(triKey(t));
+            for (const t of after) live.set(triKey(t), t);
+            frames.push({
+              edges: edgesOfTriangles([...live.values()]),
+              fills: after.map((tri) => ({ tri, role: 'added' as const })),
+              candidate: { edge: [c, d], accepted: true },
+              caption: `Flip ${a}–${b} to ${c}–${d} (flip ${flips})`,
+            });
+          },
+        },
+      });
+      frames.push({ edges: edgesOfTriangles([...live.values()]), caption: `No illegal edges remain after ${flips} flips: the triangulation is Delaunay` });
       break;
     }
     case 'greedy':

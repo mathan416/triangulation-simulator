@@ -1,6 +1,7 @@
 import type { Edge, Point, Triangle } from '../geometry/types.ts';
 import type { ComputeResult, Frame } from './compute.ts';
 import type { DocState } from './model.ts';
+import type { VoronoiEdge } from '../analysis/voronoi.ts';
 
 /** World (y up) ↔ screen (CSS pixels, y down). */
 export class Camera {
@@ -60,6 +61,7 @@ export interface Overlay {
   path: number[];
   worstPair: readonly [number, number] | null;
   frame: Frame | null;
+  voronoi: readonly VoronoiEdge[] | null;
 }
 
 export const COLORS = {
@@ -79,6 +81,8 @@ export const COLORS = {
   candidateBad: '#d64541',
   circle: 'rgba(230, 126, 34, 0.8)',
   polygon: 'rgba(29, 36, 51, 0.35)',
+  voronoi: 'rgba(17, 138, 178, 0.85)',
+  divider: 'rgba(142, 68, 173, 0.7)',
 };
 
 export function draw(
@@ -118,6 +122,37 @@ export function draw(
     ctx.setLineDash([]);
   }
 
+  // Voronoi diagram (under the triangulation)
+  if (ov.voronoi && !frame) {
+    const reach = Math.hypot(cam.width, cam.height) / cam.scale * 2;
+    ctx.strokeStyle = COLORS.voronoi;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    for (const e of ov.voronoi) {
+      const a = cam.toScreen(e.from);
+      const end = e.to ?? { x: e.from.x + e.direction!.x * reach, y: e.from.y + e.direction!.y * reach };
+      const b = cam.toScreen(end);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Dividing line (divide and conquer animation)
+  if (frame?.divider !== undefined) {
+    const x = cam.toScreen({ x: frame.divider, y: 0 }).x;
+    ctx.strokeStyle = COLORS.divider;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, cam.height);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
   // Edges: animation frame or final result
   const edges = frame ? frame.edges.slice(0, frame.edgeCount ?? frame.edges.length) : result.edges;
   ctx.strokeStyle = COLORS.edge;
@@ -138,13 +173,14 @@ export function draw(
     ctx.setLineDash([]);
   }
 
-  // Circumcircle of hovered triangle
-  if (ov.showCircumcircle && ov.hoverTriangle && !frame) {
-    const c = circumcircle(points, ov.hoverTriangle);
+  // Circumcircle: the one an animation step refers to, or the hovered triangle's
+  const circleTri = frame ? frame.circle : ov.showCircumcircle ? ov.hoverTriangle : null;
+  if (circleTri) {
+    const c = circumcircle(points, circleTri);
     if (c) {
       const s = cam.toScreen(c.centre);
       ctx.fillStyle = 'rgba(230, 126, 34, 0.12)';
-      fillTriangle(ctx, S, ov.hoverTriangle);
+      if (!frame) fillTriangle(ctx, S, circleTri);
       ctx.strokeStyle = COLORS.circle;
       ctx.lineWidth = 1.5;
       ctx.beginPath();

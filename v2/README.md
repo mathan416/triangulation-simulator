@@ -7,7 +7,7 @@ browser app. See `../reconstructed/` for the decompiled v1 and its bug analysis.
 Requires Node ≥ 23.6 (runs TypeScript directly).
 
     npm start         # build the app and serve it at http://localhost:5173/
-    npm test          # 57 tests, including regressions for each v1 bug
+    npm test          # 65 tests, including regressions for each v1 bug
     npm run bench     # timing + dilation comparison
     npm run typecheck
 
@@ -19,11 +19,14 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
   Crossing constraints are refused.
 - **Shortest path tool (3):** click two points → path along edges, straight-line vs edge
   distance and dilation. "Compute dilation" / "Show worst pair" do it for all pairs.
-- **Methods:** Delaunay (divide & conquer, Bowyer–Watson), constrained Delaunay (optionally only
+- **Methods:** Delaunay (divide & conquer, Bowyer–Watson, edge flipping), constrained Delaunay (optionally only
   inside constraint loops – polygons with holes), greedy, constrained greedy, ear clipping.
   Re-triangulates live on every change.
-- **Animate:** step through Bowyer–Watson cavities, greedy candidates, ear clipping and
-  constraint insertion (P = play, ← → = step, Esc = back to result).
+- **Animate:** step through divide-and-conquer merges (dividing line, lower tangent, cross edges,
+  deletions), Bowyer–Watson cavities, the sweep + Lawson flips (with the circle that makes each
+  edge illegal), greedy candidates, ear clipping and constraint insertion
+  (P = play, ← → = step, Esc = back to result).
+- **Voronoi diagram** overlay (the dual of the Delaunay triangulation).
 - Hover a triangle to see its circumcircle. Wheel to zoom, Space/Alt/middle-drag to pan, F to fit.
 - Generators (random, clustered, grid, circle, polygon), undo/redo (⌘Z / ⇧⌘Z), autosave,
   open JSON **or v1 (1998) files**, save JSON, export SVG/PNG.
@@ -38,6 +41,9 @@ Requires Node ≥ 23.6 (runs TypeScript directly).
 | `triangulation/greedy.ts` | Correctly sorted, exact length ties, no duplicate edges |
 | `triangulation/ear-clipping.ts` | Either winding, rejects non-simple input, handles straight vertices |
 | `analysis/paths.ts` | Dijkstra shortest paths and all-pairs dilation (stretch factor) |
+| `triangulation/edge-flip.ts` | Sweep triangulation + Lawson flipping to Delaunay (any start triangulation) |
+| `analysis/voronoi.ts` | Voronoi diagram as the Delaunay dual (finite edges + rays) |
+| `triangulation/mesh.ts` | Directed-edge triangle mesh with O(1) adjacency and flips |
 | `triangulation/constrained-delaunay.ts` | CDT by cavity retriangulation (Anglada); even–odd interior extraction |
 | `geometry/constraints.ts` | Splits constraints at points they pass through; rejects crossings |
 | `io/v1-format.ts` | Reads v1 documents (e.g. `../Triang1`), including constrained edges |
@@ -47,6 +53,7 @@ Conventions: y axis up (as in v1's MM_LOENGLISH); all results index the caller's
 exact duplicates are ignored and reported in `duplicates`.
 
 ## Ideas for later
-- Animate divide & conquer merges; Bowyer–Watson point location (walking) for O(n log n) expected.
+- Bowyer–Watson point location (walking) for O(n log n) expected.
+- Minimum-weight triangulation of polygons; Ruppert/Chew quality mesh refinement.
 - Constrained ear clipping for polygons with holes; Steiner points where constraints cross.
 - More spanners for comparison: Θ-graphs, Yao graphs, bounded-degree Delaunay subgraphs.
